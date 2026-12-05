@@ -1,0 +1,205 @@
+# Agent guide
+
+Instructions for AI coding agents working in this repository. Human contributors
+may find it useful too.
+
+## What this is
+
+`bis-api` is a small, typed Python wrapper for the statistics API of the Bank
+for International Settlements (BIS), the SDMX 2.1 REST web service behind the
+BIS Data Portal (`https://stats.bis.org/api/v1`), plus the Data Portal's
+bulk files (`https://data.bis.org/static/bulk`). The import package is
+`pybis`. It mirrors the design of
+[`abs-api`](https://github.com/hmorao95/abs-api) and
+[`oecd-api`](https://github.com/hmorao95/oecd-api) (other SDMX wrappers):
+one client class (`BIS`), typed pandas DataFrames with an opt-in tidy shape
+and polars output, CSV/Excel/Parquet/JSON export, incremental CSV updates and
+a python-fire CLI. There is no response cache.
+
+Layout:
+
+- `src/pybis/`: the package (`core.py` is the whole implementation;
+  `__init__.py` re-exports; `__main__.py` enables `python -m`).
+- `tests/`: network-mocked pytest suite, plus one test marked `live`.
+  `tests/fixtures/` holds small BIS answers, trimmed, and two adapted files
+  (see its `NOTICE.md`; BIS statistics may be reproduced with the BIS cited
+  as the source).
+- `docs/`: Sphinx site (the Docs workflow builds it; Pages deploys only once
+  the repo is public).
+- `outputs/`: default destination for CLI extracts (contents gitignored).
+
+Shared plumbing comes from [`wrapkit`](https://github.com/hmorao95/wrapkit),
+pinned by git tag in `pyproject.toml`: the package logger and CLI log
+handlers; retries, the throttle and the User-Agent; the tidy frame and
+polars conversion; the incremental helpers; the file writer, the Fire
+helpers and the `main()` runner. Fix shared bugs there, release a tag, then
+bump the pin here.
+
+What stays here: the period-label parser, dataflow-reference and key
+handling, the SDMX-JSON structure and constraint parsers, the SDMX-CSV 2.0
+reader (`_columns`, `_spread_attributes`, `_typed`), the wide and tidy
+reshapes and unit label, the look-back update, the bulk downloads, the BIS
+error handling and the CLI.
+
+## Setup
+
+```bash
+uv sync
+uv run bis-api --help
+```
+
+No API key is needed, and the test suite needs no network.
+
+## Quality gate (must pass before every commit)
+
+CI runs exactly these; run them locally first:
+
+```bash
+uv run ruff check .
+uv run ruff format --check .
+uv run codespell src tests README.md CHANGELOG.md
+uv run deptry src
+uv run interrogate -c pyproject.toml src tests         # docstring coverage >= 95%
+uv run mypy                                             # strict
+uv run ty check
+uv run pytest                                           # also checks pyproject == CITATION == README
+uv run --group docs sphinx-build -W --keep-going -b html docs docs/_build/html
+```
+
+`uv run pytest` also enforces test coverage >= 95% (`fail_under` in
+`[tool.coverage.report]`). CI runs the checks and the docs build on Python
+3.12.
+
+`uv run pytest -m live` runs one smoke test against the real API (one
+request); CI does not.
+
+Do not weaken the gate to make it pass. Fix the code, or if a rule is genuinely
+wrong for a case, add a narrowly-scoped ignore with a comment explaining why.
+
+`.python-version` pins the local environment to Python 3.12, the minimum
+supported version. CI runs the checks there by setting `UV_PYTHON` for the job.
+
+## The API, as found
+
+Checked live on 5 December 2026 with about thirty small, sequential
+requests. The docs (`https://stats.bis.org/api-doc/v1/`, `/v2/`) are rendered
+by JavaScript; the endpoints below were confirmed live. The server is
+Fusion Registry ("FusionEdgeServer"); it states compliance with the SDMX
+RESTful 2.1.0 specification.
+
+### Limits and terms
+
+- **No published request rate.** The terms (`https://data.bis.org/help/legal`,
+  read 2026-12-05) reserve the right to limit or suspend any IP address's
+  access to the APIs without notice.
+- `BIS_LIMIT = RateLimit(requests_per_second=1)`, a conservative choice
+  (wrapkit README rule for providers without a published number), with one
+  throttle key per host: `stats.bis.org` (API) and `data.bis.org` (bulk
+  files, HEAD for `last_updated`). Keep every request behind them.
+- 5xx answers are retried (`max_retries=2`); 429 never.
+- An HTML 403 (the Data Portal's CDN can challenge clients; its CSP names
+  Cloudflare Turnstile) is `BlockedError`. Not seen on the API.
+- No API key.
+- Data: use unrestricted provided the BIS is cited when reproduced; no extra
+  charge for including them in a commercial product; see the README.
+
+### Endpoints (v1, `https://stats.bis.org/api/v1`)
+
+- **Dataflow list:** `dataflow/BIS/all/latest?detail=allstubs`, Accept
+  `application/vnd.sdmx.structure+json` (SDMX-JSON 1.0): 29 dataflows,
+  including `BIS_REL_CAL` (the release calendar, no bulk file). Every
+  dataflow belongs to `BIS`.
+- **Structure:** `dataflow/BIS/{id}/latest?references=descendants` (DSD,
+  concept scheme `STANDALONE_CONCEPT_SCHEME`, code lists; 34 kB gzipped for
+  `WS_CBPOL`, about 590 kB raw because code lists such as `CL_BIS_UNIT`
+  (1,105 codes) and `CL_BIS_GL_REF_AREA` (239) are shared).
+  `references=all` adds provision agreements and predefined queries. No
+  content constraints come with the structure.
+- **Codes with data:** `availableconstraint/BIS,{id}/{key|all}`: a
+  `contentConstraints` entry of type `actual` with a `series_count`
+  annotation and `cubeRegions[0].keyValues` (plain string values). No
+  observation count, time range or update time. The v2 path
+  `/api/v2/availability/dataflow/BIS/{id}/~/{key}` answers the same.
+- **Data:** `data/BIS,{id}[,{version}]/{key}`; `all` for everything. The
+  `format` parameter is ignored (always a BIS CSV without labels); the
+  client asks by Accept header for SDMX-CSV 2.0:
+  `application/vnd.sdmx.data+csv;version=2.0.0;labels=name` (with labels)
+  or without `;labels=name` (codes only).
+  - Header: `STRUCTURE,STRUCTURE_ID,[STRUCTURE_NAME,]ACTION`, then the
+    components. With labels, only **coded** components are followed by a
+    label column, headed by the concept name ("Reference area"); free-text
+    attributes (`COMPILATION`, `TITLE`) are not. Where a concept is named
+    after its id the header repeats it (`CATEGORY,CATEGORY` in
+    `BIS_REL_CAL`). `_columns` treats a cell as a label column when it
+    follows a component and either is not an upper-case identifier or
+    repeats the id. No concept name in `STANDALONE_CONCEPT_SCHEME` is an
+    upper-case identifier (checked); if one ever is, that column would be
+    read as a component.
+  - Attributes attached to part of the key (EER's `UNIT_MEASURE`, not
+    attached to `FREQ`) come as extra rows with empty `FREQ`, `TIME_PERIOD`
+    and `OBS_VALUE`; `_spread_attributes` fills them into the matching
+    observations and drops the rows.
+  - `startPeriod`, `endPeriod`, `firstNObservations` and
+    `lastNObservations` work. A key with too many parts was answered with
+    data (the extra part ignored), so the client does not count parts.
+- **Bulk files:** `https://data.bis.org/static/bulk/{id}_{fmt}.zip`, with
+  `fmt` in `csv_flat`, `csv_col`, `csv_row`, `sdmx-compact-2.1`,
+  `sdmx-generic-2.1`, `sdmx_edi` (listed on
+  `https://data.bis.org/bulkdownload`; `csv_row` and `sdmx_edi` missing for
+  some dataflows). `Last-Modified` (e.g. `Wed, 02 Dec 2026 09:48:42 GMT`)
+  is the release time; `last_updated` uses a HEAD on `{id}_csv_col.zip`.
+
+### Errors (SDMX-ML bodies)
+
+- **404 `No data for data query against the dataflow: ...`** (code 100):
+  nothing matches the key. Empty frame.
+- **404 `No Dataflow exists for query : ...`**: unknown dataflow.
+- **429:** not seen. Never retried.
+
+## Conventions
+
+- **Docstrings**: Google style with typed `Args:` / `Returns:` / `Raises:`;
+  `interrogate` and the ruff `D`/`DOC` rules enforce this.
+- **Typing**: `mypy --strict` and `ty` must pass; annotate everything.
+- **Exceptions**: assign the message to a `msg` variable, then `raise` (ruff
+  `EM`). Service errors are `BISError` (a `RuntimeError`).
+- **HTTP**: every API request goes through `BIS._request`; every bulk-host
+  request through `BIS._bulk_get` or `BIS._bulk_head`. They handle the
+  throttles, retries, headers, decoding, "no data" (`missing_ok`), blocks and
+  error messages. Tests mock `_request` (or put a fake session underneath);
+  never hit the network in the default test run.
+- **No caching**: never store API answers on disk; do not add a response
+  cache. The only memos are in-memory, per client: the dataflow list, the
+  structures and the codes with data. Bulk files go to memory or to the
+  caller's path, never anywhere else.
+- **Imports**: this package never imports fire directly; wrapkit's CLI helpers
+  import it lazily.
+
+## Tests
+
+- Feed the fake service in `tests/test_pybis.py` (`FakeBis.request`, which
+  routes paths to fixtures and treats unknown data paths as "no data"; it
+  ignores `startPeriod`, so assert on the parameters sent) by monkeypatching
+  `BIS._request` (the `client` fixture), or pass a `FakeSession` (which
+  answers `get` and `head`).
+- `tests/conftest.py` records wrapkit's sleeps and clears the shared throttle
+  state, so the spacing costs nothing in tests.
+- New fixtures: keep them small, credit the BIS and list them in
+  `tests/fixtures/NOTICE.md`, saying whether they were trimmed or adapted.
+- CLI tests drive fire directly: `fire.Fire(core._Cli, command=[...])`.
+- Add tests for every new behavior; keep coverage healthy.
+
+## Git and releases
+
+- Work on a branch (`feature/…`, `fix/…`, `chore/…`), open a PR, and squash-merge
+  once CI is green.
+- **Commit as the repo owner.** Do not skip hooks or bypass signing.
+- **Releasing** (SemVer):
+  1. Move the `[Unreleased]` changelog items under a new version.
+  2. Bump the version in `pyproject.toml`, `CITATION.cff`, the README
+     citation and `uv.lock` (`uv lock`).
+  3. Commit, push and wait for CI.
+  4. Run `git tag -a vX.Y.Z` and `gh release create vX.Y.Z`.
+- Releases are GitHub releases only: the package is not on PyPI (it depends on
+  wrapkit by git tag), so a GitHub release does **not** publish anywhere.
+  `.github/workflows/publish.yml` runs only by hand.

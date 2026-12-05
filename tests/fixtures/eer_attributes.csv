@@ -1,0 +1,5 @@
+STRUCTURE,STRUCTURE_ID,STRUCTURE_NAME,ACTION,FREQ,Frequency,EER_TYPE,Type,EER_BASKET,Basket,REF_AREA,Reference area,TIME_PERIOD,OBS_VALUE,TIME_FORMAT,Time Format,COLLECTION,Collection Indicator,TITLE_TS,UNIT_MEASURE,Unit of measure,OBS_STATUS,Observation Status,OBS_CONF,Observation confidentiality,OBS_PRE_BREAK
+dataflow,BIS:WS_EER(1.0),Effective exchange rates,I,,,N,Nominal,B,Broad (64 economies),GB,United Kingdom,,,,,,,,882,"Index, 2020 = 100",,,,,
+dataflow,BIS:WS_EER(1.0),Effective exchange rates,I,,,N,Nominal,B,Broad (64 economies),US,United States,,,,,,,,882,"Index, 2020 = 100",,,,,
+dataflow,BIS:WS_EER(1.0),Effective exchange rates,I,M,Monthly,N,Nominal,B,Broad (64 economies),US,United States,2026-10,103.71,,,A,Average of observations through period,United States - Nominal - Broad (64 economies),,,A,Normal value,F,Free,
+dataflow,BIS:WS_EER(1.0),Effective exchange rates,I,M,Monthly,N,Nominal,B,Broad (64 economies),GB,United Kingdom,2026-10,112.07,,,A,Average of observations through period,United Kingdom - Nominal - Broad (64 economies),,,A,Normal value,F,Free,
