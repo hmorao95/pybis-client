@@ -3,7 +3,7 @@ name = "bis-api"
 version = "0.1.0"
 description = "Python wrapper for the Bank for International Settlements (BIS) statistics API (SDMX 2.1 REST): search dataflows, describe their dimensions and codes, fetch BIS statistics (policy rates, exchange rates, credit, property prices, banking and more) as typed, wide or tidy time series, and download the Data Portal's bulk files."
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.12"
 license = { text = "MIT" }
 authors = [{ name = "Hugo Morão", email = "132693995+hmorao95@users.noreply.github.com" }]
 keywords = ["bis", "bank for international settlements", "sdmx", "statistics", "policy rates", "exchange rates", "credit", "economics", "api"]
@@ -96,7 +96,7 @@ ignore-overloaded-functions = true
 # ruff
 # --------------------------------------------------------------------------- #
 [tool.ruff]
-target-version = "py310"
+target-version = "py312"
 src = ["src", "tests"]
 line-length = 88
 indent-width = 4

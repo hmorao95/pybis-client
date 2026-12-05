@@ -46,6 +46,8 @@ and this project adheres to [Semantic Versioning](https://semver.org).
 - Shared plumbing from [wrapkit](https://github.com/hmorao95/wrapkit) v0.3.1.
 - Network-mocked test suite on trimmed BIS answers, one opt-in live test,
   Sphinx docs.
+- Requires Python 3.12 or later (3.10 reached end of life in October 2026);
+  the lock carries soupsieve 4.x (security fixes).
 
 [Unreleased]: https://github.com/hmorao95/bis-api/compare/v0.1.0...HEAD
 [0.1.0]: https://github.com/hmorao95/bis-api/releases/tag/v0.1.0
