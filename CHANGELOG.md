@@ -1,0 +1,51 @@
+# Changelog
+
+All notable changes to this project will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com),
+and this project adheres to [Semantic Versioning](https://semver.org).
+
+## [Unreleased]
+
+## [0.1.0] - 2026-12-05
+
+### Added
+
+- `BIS` client for the BIS statistics API (`stats.bis.org/api/v1`, SDMX 2.1
+  REST, no key): `dataflows` (with search), `dimensions` and `codes` (by
+  default only the codes with data in the dataflow), `build_key` (codes
+  checked against the code lists), `data`, `availability` (series count and
+  codes with data, of a dataflow or a key) and `last_updated` (the
+  `Last-Modified` time of the dataflow's bulk file), the
+  `to_csv`/`to_excel`/`to_parquet`/`to_json` writers, `new_observations` and
+  `update_csv`.
+- `bulk`: the Data Portal's bulk zip files (`csv_flat`, `csv_col`, `csv_row`,
+  `sdmx-compact-2.1`, `sdmx-generic-2.1`, `sdmx_edi`), returned as bytes or
+  streamed to a path; never cached.
+- Dataflows named as `ID`, `BIS,ID` or `BIS,ID,VERSION`; keys as strings or
+  mappings of dimension values (`build_key`, `KeySpec`). Structure queries
+  use SDMX-JSON; data use SDMX-CSV 2.0 (with or without labels), with
+  attribute-only rows spread over the observations they describe.
+- The typed long frame (key, each dimension's code and label, `time_period`,
+  `date` at the period start, `obs_value`, each attribute's code and, when
+  coded, label), `labels=False` for codes only, a wide frame and the tidy
+  shape (`date`, the key's dimensions, `value`, and `unit` with `UNIT_MULT`
+  folded in); polars output (`as_polars=True`, `polars` extra).
+- `BIS_LIMIT`: one request a second per host (`stats.bis.org` and
+  `data.bis.org`, no published rate), shared by every client in the process;
+  a faster `requests_per_second` raises `RateLimitError`. 429 is never
+  retried.
+- `BlockedError` for a host's HTML 403; `BISError` for other error answers.
+  "No data" answers are empty frames.
+- Incremental CSV updates (long or tidy) that re-fetch a look-back window
+  (`lookback_days`, 730 by default) and upsert.
+- python-fire CLI (`bis-api`) with `dataflows`, `dimensions`, `codes`,
+  `build-key`, `availability`, `last-updated`, `bulk`, `data` and
+  `update-csv`.
+- No response cache: nothing is stored on disk unless exported.
+- Shared plumbing from [wrapkit](https://github.com/hmorao95/wrapkit) v0.3.1.
+- Network-mocked test suite on trimmed BIS answers, one opt-in live test,
+  Sphinx docs.
+
+[Unreleased]: https://github.com/hmorao95/bis-api/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/hmorao95/bis-api/releases/tag/v0.1.0

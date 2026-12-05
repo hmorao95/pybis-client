@@ -1,0 +1,110 @@
+{
+ "meta": {
+  "id": "IREF073417",
+  "test": false,
+  "schema": "https://raw.githubusercontent.com/sdmx-twg/sdmx-json/develop/structure-message/tools/schemas/1.0/sdmx-json-structure-schema.json",
+  "prepared": "2026-12-05T21:49:01Z",
+  "contentLanguages": [
+   "en"
+  ],
+  "sender": {
+   "id": "FusionRegistry"
+  }
+ },
+ "data": {
+  "contentConstraints": [
+   {
+    "id": "E1DC4120-EB8D-4450-AA59-6851D4DFBD8F",
+    "annotations": [
+     {
+      "id": "series_count",
+      "title": "98",
+      "type": "sdmx_metrics"
+     }
+    ],
+    "name": "Central bank policy rates",
+    "names": {
+     "en": "Central bank policy rates"
+    },
+    "version": "1.0",
+    "agencyID": "BIS",
+    "isExternalReference": false,
+    "isFinal": false,
+    "type": "actual",
+    "constraintAttachment": {
+     "dataflows": [
+      "urn:sdmx:org.sdmx.infomodel.datastructure.Dataflow=BIS:WS_CBPOL(1.0)"
+     ]
+    },
+    "cubeRegions": [
+     {
+      "isIncluded": true,
+      "keyValues": [
+       {
+        "id": "REF_AREA",
+        "values": [
+         "AR",
+         "AT",
+         "AU",
+         "BE",
+         "BR",
+         "CA",
+         "CH",
+         "CL",
+         "CN",
+         "CO",
+         "CZ",
+         "DE",
+         "DK",
+         "ES",
+         "FR",
+         "GB",
+         "GR",
+         "HK",
+         "HR",
+         "HU",
+         "ID",
+         "IL",
+         "IN",
+         "IS",
+         "IT",
+         "JP",
+         "KR",
+         "KW",
+         "MA",
+         "MK",
+         "MX",
+         "MY",
+         "NL",
+         "NO",
+         "NZ",
+         "PE",
+         "PH",
+         "PL",
+         "PT",
+         "RO",
+         "RS",
+         "RU",
+         "SA",
+         "SE",
+         "TH",
+         "TR",
+         "US",
+         "XM",
+         "ZA"
+        ]
+       },
+       {
+        "id": "FREQ",
+        "values": [
+         "D",
+         "M"
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ }
+}

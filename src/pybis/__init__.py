@@ -1,0 +1,64 @@
+"""
+Public package interface for :mod:`pybis`.
+
+This package wraps the Bank for International Settlements (BIS) statistics
+API, an SDMX 2.1 REST web service behind the BIS Data Portal: central bank
+policy rates, exchange rates, credit, property prices, consumer prices,
+banking, debt securities and derivatives statistics, each dataflow's series
+addressed by a dot-separated key, plus the Data Portal's bulk files. The
+implementation lives in :mod:`pybis.core`; the names most callers need are
+re-exported here, so ``from pybis import BIS`` is enough.
+
+Exports:
+    BIS: The client for dataflows, dimensions, codes, availability, data and
+        bulk files.
+    Availability: What a dataflow or a key holds (series count and codes).
+    KeySpec: What a series key argument accepts (a key string or a mapping
+        of dimension values).
+    build_key: Build a key from dimension values in key order.
+    parse_period: Turn a period label into the first day of the period.
+    BASE_URL: Root of the BIS statistics API.
+    BULK_URL: Folder of the Data Portal's bulk files.
+    BULK_FORMATS: The bulk file formats.
+    BIS_LIMIT: The request limit every client keeps to, per host (one a
+        second).
+    BISError: Raised when the service answers with an error.
+    BlockedError: Raised when a host refuses a request with an HTML page.
+    RateLimitError: Raised when a client is asked to go faster than
+        ``BIS_LIMIT``.
+    main: Entry point for the ``python-fire`` command-line interface.
+"""
+
+from __future__ import annotations
+
+from pybis.core import (
+    BASE_URL,
+    BIS,
+    BIS_LIMIT,
+    BULK_FORMATS,
+    BULK_URL,
+    Availability,
+    BISError,
+    BlockedError,
+    KeySpec,
+    RateLimitError,
+    build_key,
+    main,
+    parse_period,
+)
+
+__all__ = [
+    "BASE_URL",
+    "BIS",
+    "BIS_LIMIT",
+    "BULK_FORMATS",
+    "BULK_URL",
+    "Availability",
+    "BISError",
+    "BlockedError",
+    "KeySpec",
+    "RateLimitError",
+    "build_key",
+    "main",
+    "parse_period",
+]

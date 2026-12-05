@@ -1,0 +1,4 @@
+STRUCTURE,STRUCTURE_ID,STRUCTURE_NAME,ACTION,FREQ,Frequency,REF_AREA,Reference area,TIME_PERIOD,OBS_VALUE,UNIT_MEASURE,Unit of measure,UNIT_MULT,Unit Multiplier,TIME_FORMAT,Time Format,COMPILATION,DECIMALS,Decimals,SOURCE_REF,SUPP_INFO_BREAKS,TITLE,OBS_STATUS,Observation Status,OBS_CONF,Observation confidentiality,OBS_PRE_BREAK
+dataflow,BIS:WS_CBPOL(1.0),Central bank policy rates,I,D,Daily,US,United States,2026-11-03,3.875,368,Per cent per year,0,Units,,,,,,,,"Made-up test row, not BIS data",A,Normal value,,,
+dataflow,BIS:WS_CBPOL(1.0),Central bank policy rates,I,Q,Quarterly,XM,"Euro area, members",2026-Q3,,USD,US dollar,6,Millions,,,,,,,,"Made-up test row, not BIS data",M,Missing value; data cannot exist,,,
+dataflow,BIS:WS_CBPOL(1.0),Central bank policy rates,I,A,Annual,JP,Japan,2025,1.5,368,Per cent per year,5,Hundred thousands,,,,,,,,"Made-up test row, not BIS data",A,Normal value,,,

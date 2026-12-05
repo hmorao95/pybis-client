@@ -1,0 +1,84 @@
+{
+ "meta": {
+  "id": "IDREF14a5ef61-f369-4219-aebb-42d7a7dfb8f7",
+  "test": false,
+  "schema": "https://raw.githubusercontent.com/sdmx-twg/sdmx-json/develop/structure-message/tools/schemas/1.0/sdmx-json-structure-schema.json",
+  "prepared": "2026-12-05T21:44:38Z",
+  "contentLanguages": [
+   "en"
+  ],
+  "sender": {
+   "id": "UNKNOWN"
+  }
+ },
+ "data": {
+  "dataflows": [
+   {
+    "id": "WS_CBPOL",
+    "name": "Central bank policy rates",
+    "names": {
+     "en": "Central bank policy rates"
+    },
+    "version": "1.0",
+    "agencyID": "BIS",
+    "isExternalReference": true,
+    "isFinal": false
+   },
+   {
+    "id": "WS_EER",
+    "name": "Effective exchange rates",
+    "names": {
+     "en": "Effective exchange rates"
+    },
+    "version": "1.0",
+    "agencyID": "BIS",
+    "isExternalReference": true,
+    "isFinal": false
+   },
+   {
+    "id": "WS_LONG_CPI",
+    "name": "Consumer prices statistics",
+    "names": {
+     "en": "Consumer prices statistics"
+    },
+    "version": "1.0",
+    "agencyID": "BIS",
+    "isExternalReference": true,
+    "isFinal": false
+   },
+   {
+    "id": "WS_SPP",
+    "name": "Selected residential property prices",
+    "names": {
+     "en": "Selected residential property prices"
+    },
+    "version": "1.0",
+    "agencyID": "BIS",
+    "isExternalReference": true,
+    "isFinal": false
+   },
+   {
+    "id": "WS_TC",
+    "name": "Total credit",
+    "names": {
+     "en": "Total credit"
+    },
+    "version": "2.0",
+    "agencyID": "BIS",
+    "isExternalReference": true,
+    "isFinal": false
+   },
+   {
+    "id": "WS_XRU",
+    "name": "US dollar exchange rates",
+    "names": {
+     "en": "US dollar exchange rates"
+    },
+    "version": "1.0",
+    "agencyID": "BIS",
+    "isExternalReference": true,
+    "isFinal": false
+   }
+  ]
+ }
+}

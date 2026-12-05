@@ -1,0 +1,30 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it using these metadata."
+title: "bis-api"
+abstract: >-
+  A small Python wrapper for the statistics API of the Bank for International Settlements (BIS), the SDMX 2.1 REST web service behind the BIS Data Portal. It lists dataflows, their dimensions and the codes that have data, builds series keys from dimension values, fetches BIS statistics (central bank policy rates, exchange rates, credit, property prices, consumer prices, banking and more) into typed long, wide or tidy pandas or polars DataFrames, downloads the Data Portal's bulk files, and offers incremental CSV updates and a command-line interface.
+type: software
+authors:
+  - family-names: "Morão"
+    given-names: "Hugo"
+    email: "132693995+hmorao95@users.noreply.github.com"
+version: "0.1.0"
+date-released: "2026-12-05"
+license: MIT
+repository-code: "https://github.com/hmorao95/bis-api"
+url: "https://github.com/hmorao95/bis-api"
+keywords:
+  - bis
+  - sdmx
+  - statistics
+  - policy rates
+  - exchange rates
+  - economics
+  - python
+references:
+  - type: data
+    title: "BIS Data Portal statistics"
+    authors:
+      - name: "Bank for International Settlements (BIS)"
+    url: "https://data.bis.org/"
+    notes: "Underlying data accessed through this wrapper. Use is unrestricted provided the BIS is cited as the source when the statistics are reproduced (terms of permitted use, https://data.bis.org/help/legal). Suggested credit: Source: Bank for International Settlements, <dataset> (<dataflow id>), accessed <date>."

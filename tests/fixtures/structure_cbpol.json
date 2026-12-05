@@ -1,0 +1,981 @@
+{
+ "meta": {
+  "id": "IDREF7b683e85-ae9f-45c7-8825-5f655f90774a",
+  "test": false,
+  "schema": "https://raw.githubusercontent.com/sdmx-twg/sdmx-json/develop/structure-message/tools/schemas/1.0/sdmx-json-structure-schema.json",
+  "prepared": "2026-12-05T21:49:05Z",
+  "contentLanguages": [
+   "en"
+  ],
+  "sender": {
+   "id": "UNKNOWN"
+  }
+ },
+ "data": {
+  "codelists": [
+   {
+    "id": "CL_BIS_GL_REF_AREA",
+    "name": "Reference Area Code for BIS General Economics and Block L",
+    "names": {
+     "en": "Reference Area Code for BIS General Economics and Block L"
+    },
+    "version": "1.0",
+    "agencyID": "BIS",
+    "isExternalReference": false,
+    "isFinal": false,
+    "isPartial": false,
+    "codes": [
+     {
+      "id": "BR",
+      "name": "Brazil",
+      "names": {
+       "en": "Brazil"
+      }
+     },
+     {
+      "id": "CH",
+      "name": "Switzerland",
+      "names": {
+       "en": "Switzerland"
+      }
+     },
+     {
+      "id": "CN",
+      "name": "China",
+      "names": {
+       "en": "China"
+      }
+     },
+     {
+      "id": "GB",
+      "name": "United Kingdom",
+      "names": {
+       "en": "United Kingdom"
+      }
+     },
+     {
+      "id": "JP",
+      "name": "Japan",
+      "names": {
+       "en": "Japan"
+      }
+     },
+     {
+      "id": "US",
+      "name": "United States",
+      "names": {
+       "en": "United States"
+      }
+     },
+     {
+      "id": "XM",
+      "name": "Euro area",
+      "names": {
+       "en": "Euro area"
+      }
+     }
+    ]
+   },
+   {
+    "id": "CL_BIS_UNIT",
+    "name": "BIS_Unit",
+    "names": {
+     "en": "BIS_Unit"
+    },
+    "version": "1.0",
+    "agencyID": "BIS",
+    "isExternalReference": false,
+    "isFinal": false,
+    "isPartial": false,
+    "codes": [
+     {
+      "id": "000",
+      "name": "Unknown",
+      "names": {
+       "en": "Unknown"
+      }
+     },
+     {
+      "id": "368",
+      "name": "Per cent per year",
+      "names": {
+       "en": "Per cent per year"
+      }
+     },
+     {
+      "id": "628",
+      "name": "Index, 2010 = 100",
+      "names": {
+       "en": "Index, 2010 = 100"
+      }
+     },
+     {
+      "id": "EUR",
+      "name": "Euro",
+      "names": {
+       "en": "Euro"
+      }
+     },
+     {
+      "id": "USD",
+      "name": "US dollar",
+      "names": {
+       "en": "US dollar"
+      }
+     },
+     {
+      "id": "XDC",
+      "name": "Domestic currency (incl. conv. to current ccy made using a fix parity)",
+      "names": {
+       "en": "Domestic currency (incl. conv. to current ccy made using a fix parity)"
+      }
+     }
+    ]
+   },
+   {
+    "id": "CL_CONF_STATUS",
+    "name": "Observation confidentiality code list",
+    "names": {
+     "en": "Observation confidentiality code list"
+    },
+    "version": "1.0",
+    "agencyID": "BIS",
+    "isExternalReference": false,
+    "isFinal": false,
+    "isPartial": false,
+    "codes": [
+     {
+      "id": "C",
+      "name": "Confidential statistical information",
+      "names": {
+       "en": "Confidential statistical information"
+      }
+     },
+     {
+      "id": "D",
+      "name": "Secondary confidentiality set by the sender, not for publication",
+      "names": {
+       "en": "Secondary confidentiality set by the sender, not for publication"
+      }
+     },
+     {
+      "id": "F",
+      "name": "Free",
+      "names": {
+       "en": "Free"
+      }
+     },
+     {
+      "id": "N",
+      "name": "Not for publication, restricted for internal use only",
+      "names": {
+       "en": "Not for publication, restricted for internal use only"
+      }
+     },
+     {
+      "id": "S",
+      "name": "Secondary confidentiality set and managed by the receiver, not for publication",
+      "names": {
+       "en": "Secondary confidentiality set and managed by the receiver, not for publication"
+      }
+     }
+    ]
+   },
+   {
+    "id": "CL_DECIMALS",
+    "name": "Decimals codelist (BIS, ECB)",
+    "names": {
+     "en": "Decimals codelist (BIS, ECB)"
+    },
+    "version": "1.0",
+    "agencyID": "BIS",
+    "isExternalReference": false,
+    "isFinal": false,
+    "isPartial": false,
+    "codes": [
+     {
+      "id": "0",
+      "name": "Zero",
+      "names": {
+       "en": "Zero"
+      }
+     },
+     {
+      "id": "1",
+      "name": "One",
+      "names": {
+       "en": "One"
+      }
+     },
+     {
+      "id": "10",
+      "name": "Ten",
+      "names": {
+       "en": "Ten"
+      }
+     },
+     {
+      "id": "11",
+      "name": "Eleven",
+      "names": {
+       "en": "Eleven"
+      }
+     },
+     {
+      "id": "12",
+      "name": "Twelve",
+      "names": {
+       "en": "Twelve"
+      }
+     },
+     {
+      "id": "13",
+      "name": "Thirteen",
+      "names": {
+       "en": "Thirteen"
+      }
+     },
+     {
+      "id": "14",
+      "name": "Fourteen",
+      "names": {
+       "en": "Fourteen"
+      }
+     },
+     {
+      "id": "15",
+      "name": "Fifteen",
+      "names": {
+       "en": "Fifteen"
+      }
+     }
+    ]
+   },
+   {
+    "id": "CL_FREQ",
+    "name": "Code list for Frequency (FREQ)",
+    "names": {
+     "en": "Code list for Frequency (FREQ)"
+    },
+    "version": "1.0",
+    "agencyID": "BIS",
+    "isExternalReference": false,
+    "isFinal": false,
+    "isPartial": false,
+    "codes": [
+     {
+      "id": "A",
+      "name": "Annual",
+      "names": {
+       "en": "Annual"
+      }
+     },
+     {
+      "id": "B",
+      "name": "Daily - business week (not supported)",
+      "names": {
+       "en": "Daily - business week (not supported)"
+      }
+     },
+     {
+      "id": "D",
+      "name": "Daily",
+      "names": {
+       "en": "Daily"
+      }
+     },
+     {
+      "id": "E",
+      "name": "Event (not supported)",
+      "names": {
+       "en": "Event (not supported)"
+      }
+     },
+     {
+      "id": "H",
+      "name": "Half-yearly",
+      "names": {
+       "en": "Half-yearly"
+      }
+     },
+     {
+      "id": "M",
+      "name": "Monthly",
+      "names": {
+       "en": "Monthly"
+      }
+     },
+     {
+      "id": "Q",
+      "name": "Quarterly",
+      "names": {
+       "en": "Quarterly"
+      }
+     },
+     {
+      "id": "W",
+      "name": "Weekly",
+      "names": {
+       "en": "Weekly"
+      }
+     }
+    ]
+   },
+   {
+    "id": "CL_OBS_STATUS",
+    "name": "Observation status codelist (BIS, ECB, Eurostat-BoP)",
+    "names": {
+     "en": "Observation status codelist (BIS, ECB, Eurostat-BoP)"
+    },
+    "version": "1.0",
+    "agencyID": "BIS",
+    "isExternalReference": false,
+    "isFinal": false,
+    "isPartial": false,
+    "codes": [
+     {
+      "id": "A",
+      "name": "Normal value",
+      "names": {
+       "en": "Normal value"
+      }
+     },
+     {
+      "id": "B",
+      "name": "Break",
+      "names": {
+       "en": "Break"
+      }
+     },
+     {
+      "id": "D",
+      "name": "Definition differs",
+      "names": {
+       "en": "Definition differs"
+      }
+     },
+     {
+      "id": "E",
+      "name": "Estimated value",
+      "names": {
+       "en": "Estimated value"
+      }
+     },
+     {
+      "id": "F",
+      "name": "Forecast value",
+      "names": {
+       "en": "Forecast value"
+      }
+     },
+     {
+      "id": "H",
+      "name": "Missing value; holiday or weekend",
+      "names": {
+       "en": "Missing value; holiday or weekend"
+      }
+     },
+     {
+      "id": "I",
+      "name": "Imputed value (CCSA definition)",
+      "names": {
+       "en": "Imputed value (CCSA definition)"
+      }
+     },
+     {
+      "id": "J",
+      "name": "Derogation",
+      "names": {
+       "en": "Derogation"
+      }
+     }
+    ]
+   },
+   {
+    "id": "CL_SUB_CHANNEL",
+    "name": "Submission channel",
+    "names": {
+     "en": "Submission channel"
+    },
+    "version": "1.0",
+    "agencyID": "BIS",
+    "isExternalReference": false,
+    "isFinal": false,
+    "isPartial": false,
+    "codes": [
+     {
+      "id": "A",
+      "name": "Application Programming Interface",
+      "names": {
+       "en": "Application Programming Interface"
+      }
+     },
+     {
+      "id": "D",
+      "name": "Direct submission",
+      "names": {
+       "en": "Direct submission"
+      }
+     },
+     {
+      "id": "O",
+      "name": "Other",
+      "names": {
+       "en": "Other"
+      }
+     }
+    ]
+   },
+   {
+    "id": "CL_TIME_FORMAT",
+    "name": "Possible formats for representation of dates, times or dateranges",
+    "names": {
+     "en": "Possible formats for representation of dates, times or dateranges"
+    },
+    "version": "1.0",
+    "agencyID": "BIS",
+    "isExternalReference": false,
+    "isFinal": false,
+    "isPartial": false,
+    "codes": [
+     {
+      "id": "102",
+      "name": "CCYYMMDD",
+      "names": {
+       "en": "CCYYMMDD"
+      }
+     },
+     {
+      "id": "203",
+      "name": "CCYYMMDDhhmm",
+      "names": {
+       "en": "CCYYMMDDhhmm"
+      }
+     },
+     {
+      "id": "602",
+      "name": "CCYY",
+      "names": {
+       "en": "CCYY"
+      }
+     },
+     {
+      "id": "604",
+      "name": "CCYYS",
+      "names": {
+       "en": "CCYYS"
+      }
+     },
+     {
+      "id": "608",
+      "name": "CCYYQ",
+      "names": {
+       "en": "CCYYQ"
+      }
+     },
+     {
+      "id": "610",
+      "name": "CCYYMM",
+      "names": {
+       "en": "CCYYMM"
+      }
+     },
+     {
+      "id": "616",
+      "name": "CCYYWW",
+      "names": {
+       "en": "CCYYWW"
+      }
+     },
+     {
+      "id": "702",
+      "name": "CCYYCCYY",
+      "names": {
+       "en": "CCYYCCYY"
+      }
+     }
+    ]
+   },
+   {
+    "id": "CL_UNIT_MULT",
+    "name": "Unit Multiplier",
+    "names": {
+     "en": "Unit Multiplier"
+    },
+    "version": "1.0",
+    "agencyID": "BIS",
+    "isExternalReference": false,
+    "isFinal": false,
+    "isPartial": false,
+    "codes": [
+     {
+      "id": "0",
+      "name": "Units",
+      "names": {
+       "en": "Units"
+      }
+     },
+     {
+      "id": "1",
+      "name": "Tens",
+      "names": {
+       "en": "Tens"
+      }
+     },
+     {
+      "id": "12",
+      "name": "Trillions",
+      "names": {
+       "en": "Trillions"
+      }
+     },
+     {
+      "id": "15",
+      "name": "Quadrillions",
+      "names": {
+       "en": "Quadrillions"
+      }
+     },
+     {
+      "id": "2",
+      "name": "Hundreds",
+      "names": {
+       "en": "Hundreds"
+      }
+     },
+     {
+      "id": "3",
+      "name": "Thousands",
+      "names": {
+       "en": "Thousands"
+      }
+     },
+     {
+      "id": "4",
+      "name": "Tens of thousands",
+      "names": {
+       "en": "Tens of thousands"
+      }
+     },
+     {
+      "id": "6",
+      "name": "Millions",
+      "names": {
+       "en": "Millions"
+      }
+     }
+    ]
+   }
+  ],
+  "conceptSchemes": [
+   {
+    "id": "STANDALONE_CONCEPT_SCHEME",
+    "name": "Default Scheme",
+    "names": {
+     "en": "Default Scheme"
+    },
+    "version": "1.0",
+    "agencyID": "BIS",
+    "isExternalReference": false,
+    "isFinal": false,
+    "isPartial": false,
+    "concepts": [
+     {
+      "id": "TIME_FORMAT",
+      "name": "Time Format",
+      "names": {
+       "en": "Time Format"
+      }
+     },
+     {
+      "id": "COMPILATION",
+      "name": "Compilation",
+      "names": {
+       "en": "Compilation"
+      }
+     },
+     {
+      "id": "DECIMALS",
+      "name": "Decimals",
+      "names": {
+       "en": "Decimals"
+      }
+     },
+     {
+      "id": "FREQ",
+      "name": "Frequency",
+      "names": {
+       "en": "Frequency"
+      }
+     },
+     {
+      "id": "OBS_CONF",
+      "name": "Observation confidentiality",
+      "names": {
+       "en": "Observation confidentiality"
+      }
+     },
+     {
+      "id": "OBS_PRE_BREAK",
+      "name": "Pre-Break Observation",
+      "names": {
+       "en": "Pre-Break Observation"
+      }
+     },
+     {
+      "id": "OBS_STATUS",
+      "name": "Observation Status",
+      "names": {
+       "en": "Observation Status"
+      }
+     },
+     {
+      "id": "OBS_VALUE",
+      "name": "Observation Value",
+      "names": {
+       "en": "Observation Value"
+      }
+     },
+     {
+      "id": "REF_AREA",
+      "name": "Reference area",
+      "names": {
+       "en": "Reference area"
+      }
+     },
+     {
+      "id": "SOURCE_REF",
+      "name": "Publication Source",
+      "names": {
+       "en": "Publication Source"
+      }
+     },
+     {
+      "id": "TIME_PERIOD",
+      "name": "Time period or range",
+      "names": {
+       "en": "Time period or range"
+      }
+     },
+     {
+      "id": "TITLE",
+      "name": "Title",
+      "names": {
+       "en": "Title"
+      }
+     },
+     {
+      "id": "UNIT_MEASURE",
+      "name": "Unit of measure",
+      "names": {
+       "en": "Unit of measure"
+      }
+     },
+     {
+      "id": "UNIT_MULT",
+      "name": "Unit Multiplier",
+      "names": {
+       "en": "Unit Multiplier"
+      }
+     },
+     {
+      "id": "SUPP_INFO_BREAKS",
+      "name": "Supplemental information and breaks",
+      "names": {
+       "en": "Supplemental information and breaks"
+      }
+     }
+    ]
+   }
+  ],
+  "dataStructures": [
+   {
+    "id": "BIS_CBPOL",
+    "name": "BIS Central Bank Policy Rates",
+    "names": {
+     "en": "BIS Central Bank Policy Rates"
+    },
+    "version": "1.0",
+    "agencyID": "BIS",
+    "isExternalReference": false,
+    "isFinal": false,
+    "dataStructureComponents": {
+     "attributeList": {
+      "id": "AttributeDescriptor",
+      "attributes": [
+       {
+        "assignmentStatus": "Mandatory",
+        "attributeRelationship": {
+         "dimensions": [
+          "FREQ",
+          "REF_AREA"
+         ]
+        },
+        "id": "TIME_FORMAT",
+        "localRepresentation": {
+         "textFormat": {
+          "maxLength": 3,
+          "minLength": 3,
+          "textType": "String"
+         },
+         "enumeration": "urn:sdmx:org.sdmx.infomodel.codelist.Codelist=BIS:CL_TIME_FORMAT(1.0)"
+        },
+        "conceptIdentity": "urn:sdmx:org.sdmx.infomodel.conceptscheme.Concept=BIS:STANDALONE_CONCEPT_SCHEME(1.0).TIME_FORMAT"
+       },
+       {
+        "assignmentStatus": "Mandatory",
+        "attributeRelationship": {
+         "primaryMeasure": "OBS_VALUE"
+        },
+        "id": "OBS_STATUS",
+        "localRepresentation": {
+         "textFormat": {
+          "maxLength": 1,
+          "minLength": 1,
+          "textType": "String"
+         },
+         "enumeration": "urn:sdmx:org.sdmx.infomodel.codelist.Codelist=BIS:CL_OBS_STATUS(1.0)"
+        },
+        "conceptIdentity": "urn:sdmx:org.sdmx.infomodel.conceptscheme.Concept=BIS:STANDALONE_CONCEPT_SCHEME(1.0).OBS_STATUS"
+       },
+       {
+        "assignmentStatus": "Conditional",
+        "attributeRelationship": {
+         "primaryMeasure": "OBS_VALUE"
+        },
+        "id": "OBS_CONF",
+        "localRepresentation": {
+         "textFormat": {
+          "maxLength": 1,
+          "minLength": 1,
+          "textType": "String"
+         },
+         "enumeration": "urn:sdmx:org.sdmx.infomodel.codelist.Codelist=BIS:CL_CONF_STATUS(1.0)"
+        },
+        "conceptIdentity": "urn:sdmx:org.sdmx.infomodel.conceptscheme.Concept=BIS:STANDALONE_CONCEPT_SCHEME(1.0).OBS_CONF"
+       },
+       {
+        "assignmentStatus": "Conditional",
+        "attributeRelationship": {
+         "primaryMeasure": "OBS_VALUE"
+        },
+        "id": "OBS_PRE_BREAK",
+        "localRepresentation": {
+         "textFormat": {
+          "maxLength": 15,
+          "minLength": 1,
+          "textType": "String"
+         }
+        },
+        "conceptIdentity": "urn:sdmx:org.sdmx.infomodel.conceptscheme.Concept=BIS:STANDALONE_CONCEPT_SCHEME(1.0).OBS_PRE_BREAK"
+       },
+       {
+        "assignmentStatus": "Conditional",
+        "attributeRelationship": {
+         "dimensions": [
+          "FREQ",
+          "REF_AREA"
+         ]
+        },
+        "id": "COMPILATION",
+        "localRepresentation": {
+         "textFormat": {
+          "isMultiLingual": false,
+          "isSequence": false,
+          "maxLength": 4000,
+          "minLength": 1,
+          "textType": "String"
+         }
+        },
+        "conceptIdentity": "urn:sdmx:org.sdmx.infomodel.conceptscheme.Concept=BIS:STANDALONE_CONCEPT_SCHEME(1.0).COMPILATION"
+       },
+       {
+        "assignmentStatus": "Mandatory",
+        "attributeRelationship": {
+         "dimensions": [
+          "FREQ",
+          "REF_AREA"
+         ]
+        },
+        "id": "DECIMALS",
+        "localRepresentation": {
+         "textFormat": {
+          "maxLength": 2,
+          "minLength": 1,
+          "textType": "String"
+         },
+         "enumeration": "urn:sdmx:org.sdmx.infomodel.codelist.Codelist=BIS:CL_DECIMALS(1.0)"
+        },
+        "conceptIdentity": "urn:sdmx:org.sdmx.infomodel.conceptscheme.Concept=BIS:STANDALONE_CONCEPT_SCHEME(1.0).DECIMALS"
+       },
+       {
+        "assignmentStatus": "Conditional",
+        "attributeRelationship": {
+         "dimensions": [
+          "FREQ",
+          "REF_AREA"
+         ]
+        },
+        "id": "SOURCE_REF",
+        "localRepresentation": {
+         "textFormat": {
+          "isMultiLingual": false,
+          "isSequence": false,
+          "maxLength": 4000,
+          "minLength": 1,
+          "textType": "String"
+         }
+        },
+        "conceptIdentity": "urn:sdmx:org.sdmx.infomodel.conceptscheme.Concept=BIS:STANDALONE_CONCEPT_SCHEME(1.0).SOURCE_REF"
+       },
+       {
+        "assignmentStatus": "Conditional",
+        "attributeRelationship": {
+         "dimensions": [
+          "FREQ",
+          "REF_AREA"
+         ]
+        },
+        "id": "SUPP_INFO_BREAKS",
+        "localRepresentation": {
+         "textFormat": {
+          "isMultiLingual": false,
+          "isSequence": false,
+          "maxLength": 4000,
+          "minLength": 1,
+          "textType": "String"
+         }
+        },
+        "conceptIdentity": "urn:sdmx:org.sdmx.infomodel.conceptscheme.Concept=BIS:STANDALONE_CONCEPT_SCHEME(1.0).SUPP_INFO_BREAKS"
+       },
+       {
+        "assignmentStatus": "Conditional",
+        "attributeRelationship": {
+         "dimensions": [
+          "FREQ",
+          "REF_AREA"
+         ]
+        },
+        "id": "TITLE",
+        "localRepresentation": {
+         "textFormat": {
+          "maxLength": 255,
+          "minLength": 1,
+          "textType": "String"
+         }
+        },
+        "conceptIdentity": "urn:sdmx:org.sdmx.infomodel.conceptscheme.Concept=BIS:STANDALONE_CONCEPT_SCHEME(1.0).TITLE"
+       },
+       {
+        "assignmentStatus": "Mandatory",
+        "attributeRelationship": {
+         "none": {}
+        },
+        "id": "UNIT_MEASURE",
+        "localRepresentation": {
+         "textFormat": {
+          "maxLength": 3,
+          "minLength": 3,
+          "textType": "String"
+         },
+         "enumeration": "urn:sdmx:org.sdmx.infomodel.codelist.Codelist=BIS:CL_BIS_UNIT(1.0)"
+        },
+        "conceptIdentity": "urn:sdmx:org.sdmx.infomodel.conceptscheme.Concept=BIS:STANDALONE_CONCEPT_SCHEME(1.0).UNIT_MEASURE"
+       },
+       {
+        "assignmentStatus": "Mandatory",
+        "attributeRelationship": {
+         "none": {}
+        },
+        "id": "UNIT_MULT",
+        "localRepresentation": {
+         "textFormat": {
+          "maxLength": 2,
+          "minLength": 1,
+          "textType": "String"
+         },
+         "enumeration": "urn:sdmx:org.sdmx.infomodel.codelist.Codelist=BIS:CL_UNIT_MULT(1.0)"
+        },
+        "conceptIdentity": "urn:sdmx:org.sdmx.infomodel.conceptscheme.Concept=BIS:STANDALONE_CONCEPT_SCHEME(1.0).UNIT_MULT"
+       }
+      ]
+     },
+     "dimensionList": {
+      "id": "DimensionDescriptor",
+      "dimensions": [
+       {
+        "position": 1,
+        "type": "Dimension",
+        "id": "FREQ",
+        "localRepresentation": {
+         "textFormat": {
+          "maxLength": 1,
+          "minLength": 1,
+          "textType": "String"
+         },
+         "enumeration": "urn:sdmx:org.sdmx.infomodel.codelist.Codelist=BIS:CL_FREQ(1.0)"
+        },
+        "conceptIdentity": "urn:sdmx:org.sdmx.infomodel.conceptscheme.Concept=BIS:STANDALONE_CONCEPT_SCHEME(1.0).FREQ"
+       },
+       {
+        "position": 2,
+        "type": "Dimension",
+        "id": "REF_AREA",
+        "localRepresentation": {
+         "textFormat": {
+          "maxLength": 2,
+          "minLength": 2,
+          "textType": "String"
+         },
+         "enumeration": "urn:sdmx:org.sdmx.infomodel.codelist.Codelist=BIS:CL_BIS_GL_REF_AREA(1.0)"
+        },
+        "conceptIdentity": "urn:sdmx:org.sdmx.infomodel.conceptscheme.Concept=BIS:STANDALONE_CONCEPT_SCHEME(1.0).REF_AREA"
+       }
+      ],
+      "timeDimensions": [
+       {
+        "position": 3,
+        "type": "TimeDimension",
+        "id": "TIME_PERIOD",
+        "localRepresentation": {
+         "textFormat": {
+          "textType": "ObservationalTimePeriod"
+         }
+        },
+        "conceptIdentity": "urn:sdmx:org.sdmx.infomodel.conceptscheme.Concept=BIS:STANDALONE_CONCEPT_SCHEME(1.0).TIME_PERIOD"
+       }
+      ]
+     },
+     "measureList": {
+      "id": "MeasureDescriptor",
+      "primaryMeasure": {
+       "id": "OBS_VALUE",
+       "localRepresentation": {
+        "textFormat": {
+         "maxLength": 15,
+         "minLength": 1,
+         "textType": "String"
+        }
+       },
+       "conceptIdentity": "urn:sdmx:org.sdmx.infomodel.conceptscheme.Concept=BIS:STANDALONE_CONCEPT_SCHEME(1.0).OBS_VALUE"
+      }
+     }
+    }
+   }
+  ],
+  "dataflows": [
+   {
+    "id": "WS_CBPOL",
+    "name": "Central bank policy rates",
+    "names": {
+     "en": "Central bank policy rates"
+    },
+    "version": "1.0",
+    "agencyID": "BIS",
+    "isExternalReference": false,
+    "isFinal": false,
+    "structure": "urn:sdmx:org.sdmx.infomodel.datastructure.DataStructure=BIS:BIS_CBPOL(1.0)"
+   }
+  ]
+ }
+}

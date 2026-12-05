@@ -1,0 +1,6 @@
+<?xml version="1.0" ?>
+<message:Error xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:message="http://www.sdmx.org/resources/sdmxml/schemas/v2_1/message" xmlns:com="http://www.sdmx.org/resources/sdmxml/schemas/v2_1/common">
+  <message:ErrorMessage code="100">
+    <com:Text>No Dataflow exists for query : Target: Dataflow - Agency Id: BIS - Maintainable Id: WS_NOPE - Version: null</com:Text>
+  </message:ErrorMessage>
+</message:Error>
