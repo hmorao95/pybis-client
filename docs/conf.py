@@ -1,15 +1,15 @@
-"""Sphinx configuration for the bis-api documentation site."""
+"""Sphinx configuration for the pybis-client documentation site."""
 
 from __future__ import annotations
 
 from importlib import metadata
 
-project = "bis-api"
+project = "pybis-client"
 author = "Hugo Morão"
 copyright = "2026, Hugo Morão"  # noqa: A001 - Sphinx requires this global name
 
 try:
-    release = metadata.version("bis-api")
+    release = metadata.version("pybis-client")
 except metadata.PackageNotFoundError:  # pragma: no cover - not installed
     release = "0.0.0"
 version = release
@@ -38,8 +38,8 @@ intersphinx_mapping = {
 }
 
 html_theme = "pydata_sphinx_theme"
-html_title = "bis-api"
+html_title = "pybis-client"
 html_theme_options = {
-    "github_url": "https://github.com/hmorao95/bis-api",
+    "github_url": "https://github.com/hmorao95/pybis-client",
     "navigation_with_keys": True,
 }

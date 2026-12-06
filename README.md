@@ -1,6 +1,6 @@
-# bis-api
+# pybis-client
 
-[![CI](https://github.com/hmorao95/bis-api/actions/workflows/ci.yml/badge.svg)](https://github.com/hmorao95/bis-api/actions/workflows/ci.yml)
+[![CI](https://github.com/hmorao95/pybis-client/actions/workflows/ci.yml/badge.svg)](https://github.com/hmorao95/pybis-client/actions/workflows/ci.yml)
 [![Python](https://img.shields.io/badge/python-3.12%2B-blue.svg)](https://www.python.org/downloads/)
 [![uv](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/uv/main/assets/badge/v0.json)](https://github.com/astral-sh/uv)
 [![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
@@ -50,19 +50,19 @@ No API key is needed.
 Install it from PyPI (Python 3.12 or newer).
 
 ```bash
-uv add bis-api        # or: pip install bis-api
-uv add "bis-api[polars]"        # polars output; or: pip install "bis-api[polars]"
+uv add pybis-client        # or: pip install pybis-client
+uv add "pybis-client[polars]"        # polars output; or: pip install "pybis-client[polars]"
 ```
 
-The import name is `pybis` and the command is `bis-api`.
+The import name is `pybis` and the command is `pybis-client`.
 In a uv project, run it with `uv run` (with pip, drop that prefix):
 
 ```bash
 # Find a dataflow
-uv run bis-api dataflows --search "exchange"
+uv run pybis-client dataflows --search "exchange"
 
 # Monthly policy rates of the US and the UK since 2020, tidy, saved to outputs/
-uv run bis-api data WS_CBPOL M.US+GB --start 2020-01 --tidy --out policy.csv
+uv run pybis-client data WS_CBPOL M.US+GB --start 2020-01 --tidy --out policy.csv
 ```
 
 A bare output filename is written into an `outputs/` folder in the current
@@ -195,7 +195,7 @@ Rows are sorted by the dimensions, then date.
 
 ### Polars
 
-With the extra installed (`bis-api[polars]`), `as_polars=True` on `data`
+With the extra installed (`pybis-client[polars]`), `as_polars=True` on `data`
 returns a `polars.DataFrame` in any shape.
 
 ### Bulk files
@@ -292,26 +292,26 @@ own copy current.
 
 ## Command line
 
-Every method of the CLI is a subcommand; run `uv run bis-api --help`.
+Every method of the CLI is a subcommand; run `uv run pybis-client --help`.
 
 ```bash
-uv run bis-api dataflows --search "credit"
-uv run bis-api dimensions WS_CBPOL
-uv run bis-api codes WS_CBPOL ref_area --search united
-uv run bis-api codes WS_CBPOL freq --all-codes
-uv run bis-api build-key WS_CBPOL --dims "freq=M;ref_area=US+GB"
-uv run bis-api availability WS_CBPOL
-uv run bis-api availability WS_CBPOL M.US+GB
-uv run bis-api last-updated WS_CBPOL
+uv run pybis-client dataflows --search "credit"
+uv run pybis-client dimensions WS_CBPOL
+uv run pybis-client codes WS_CBPOL ref_area --search united
+uv run pybis-client codes WS_CBPOL freq --all-codes
+uv run pybis-client build-key WS_CBPOL --dims "freq=M;ref_area=US+GB"
+uv run pybis-client availability WS_CBPOL
+uv run pybis-client availability WS_CBPOL M.US+GB
+uv run pybis-client last-updated WS_CBPOL
 
-uv run bis-api data WS_CBPOL M.US --start 2024-01 --end 2024-12
-uv run bis-api data WS_CBPOL M.US+GB --wide --out policy.xlsx
-uv run bis-api data WS_CBPOL M.US --last-n 1 --no-labels
+uv run pybis-client data WS_CBPOL M.US --start 2024-01 --end 2024-12
+uv run pybis-client data WS_CBPOL M.US+GB --wide --out policy.xlsx
+uv run pybis-client data WS_CBPOL M.US --last-n 1 --no-labels
 
-uv run bis-api bulk WS_CBPOL --fmt csv_col          # outputs/WS_CBPOL_csv_col.zip
-uv run bis-api bulk WS_EER --out eer_flat.zip
+uv run pybis-client bulk WS_CBPOL --fmt csv_col          # outputs/WS_CBPOL_csv_col.zip
+uv run pybis-client bulk WS_EER --out eer_flat.zip
 
-uv run bis-api update-csv policy.csv WS_CBPOL M.US+GB --start 2000-01 --tidy
+uv run pybis-client update-csv policy.csv WS_CBPOL M.US+GB --start 2000-01 --tidy
 ```
 
 `--dims` takes `DIMENSION=CODE` pairs separated by `;`. Printed long frames
@@ -338,10 +338,10 @@ On the command line, two flags work with any command (before or after it):
 
 ```bash
 # Colored log lines on stderr; stdout keeps only the command's output
-uv run bis-api data WS_CBPOL M.US --start 2024-01 --log-level info
+uv run pybis-client data WS_CBPOL M.US --start 2024-01 --log-level info
 
 # Also append a full DEBUG log with timestamps (bare names go to outputs/)
-uv run bis-api update-csv policy.csv WS_CBPOL M.US --log-file bis.log
+uv run pybis-client update-csv policy.csv WS_CBPOL M.US --log-file bis.log
 ```
 
 `--log-level` takes `debug`, `info`, `warning` (the default, which keeps the
@@ -376,8 +376,8 @@ it if needed). Python 3.12 is the minimum supported version.
 
 If you use this wrapper, please cite it (see `CITATION.cff` in the source distribution):
 
-> Morão, H. (2026). *bis-api* (v0.1.0) [Software].
-> https://github.com/hmorao95/bis-api
+> Morão, H. (2026). *pybis-client* (v0.1.0) [Software].
+> https://github.com/hmorao95/pybis-client
 
 Please also cite the BIS as the source of the data (below).
 

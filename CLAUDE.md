@@ -19,5 +19,7 @@ Key reminders for this repo:
 - With labels, SDMX-CSV 2.0 has label columns only after coded components;
   attribute-only rows are spread over the observations (see AGENTS.md).
 - Releases bump the version in `pyproject.toml`, `CITATION.cff`, the README
-  citation and `uv.lock` together; releases are GitHub-only (not on
-  PyPI; `publish.yml` is run by hand).
+  citation and `uv.lock` together; publishing a GitHub release uploads to
+  PyPI (`publish.yml`).
+- Citation and data terms: keep `CITATION.cff`, the README citation and the README
+  "Data and terms" section up to date; never commit or ship the BIS data.

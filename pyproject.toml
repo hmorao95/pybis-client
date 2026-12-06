@@ -1,5 +1,5 @@
 [project]
-name = "bis-api"
+name = "pybis-client"
 version = "0.1.0"
 description = "Python wrapper for the Bank for International Settlements (BIS) statistics API (SDMX 2.1 REST): search dataflows, describe their dimensions and codes, fetch BIS statistics (policy rates, exchange rates, credit, property prices, banking and more) as typed, wide or tidy time series, and download the Data Portal's bulk files."
 readme = "README.md"
@@ -28,14 +28,14 @@ dependencies = [
 polars = ["polars>=1.0"]
 
 [project.urls]
-Homepage = "https://github.com/hmorao95/bis-api"
-Repository = "https://github.com/hmorao95/bis-api"
-Changelog = "https://github.com/hmorao95/bis-api/blob/main/CHANGELOG.md"
-Issues = "https://github.com/hmorao95/bis-api/issues"
+Homepage = "https://github.com/hmorao95/pybis-client"
+Repository = "https://github.com/hmorao95/pybis-client"
+Changelog = "https://github.com/hmorao95/pybis-client/blob/main/CHANGELOG.md"
+Issues = "https://github.com/hmorao95/pybis-client/issues"
 "Data source" = "https://data.bis.org/"
 
 [project.scripts]
-bis-api = "pybis.core:main"
+pybis-client = "pybis.core:main"
 
 [dependency-groups]
 dev = [

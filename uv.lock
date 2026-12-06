@@ -146,84 +146,6 @@ wheels = [
 ]
 
 [[package]]
-name = "bis-api"
-version = "0.1.0"
-source = { editable = "." }
-default-groups = ["dev", "typing"]
-dependencies = [
-    { name = "openpyxl" },
-    { name = "pandas" },
-    { name = "pyarrow" },
-    { name = "requests" },
-    { name = "wrapkit" },
-]
-
-[package.optional-dependencies]
-polars = [
-    { name = "polars" },
-]
-
-[package.dev-dependencies]
-dev = [
-    { name = "codespell" },
-    { name = "coverage" },
-    { name = "deptry" },
-    { name = "interrogate" },
-    { name = "mypy" },
-    { name = "polars", extra = ["rtcompat"] },
-    { name = "pytest" },
-    { name = "pytest-cov" },
-    { name = "pytest-sugar" },
-    { name = "ruff" },
-    { name = "ty" },
-]
-docs = [
-    { name = "myst-parser" },
-    { name = "pydata-sphinx-theme" },
-    { name = "sphinx", version = "9.1.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.13'" },
-    { name = "sphinx", version = "9.2.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.13'" },
-]
-typing = [
-    { name = "pandas-stubs" },
-    { name = "types-requests" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "openpyxl", specifier = ">=3.1" },
-    { name = "pandas", specifier = ">=2.2" },
-    { name = "polars", marker = "extra == 'polars'", specifier = ">=1.0" },
-    { name = "pyarrow", specifier = ">=15.0" },
-    { name = "requests", specifier = ">=2.28" },
-    { name = "wrapkit", specifier = ">=0.4,<0.5" },
-]
-provides-extras = ["polars"]
-
-[package.metadata.requires-dev]
-dev = [
-    { name = "codespell", specifier = ">=2.2.6" },
-    { name = "coverage", specifier = ">=7.4" },
-    { name = "deptry", specifier = ">=0.16" },
-    { name = "interrogate", specifier = ">=1.7" },
-    { name = "mypy", specifier = ">=1.8" },
-    { name = "polars", extras = ["rtcompat"], specifier = ">=1.0" },
-    { name = "pytest", specifier = ">=8.1" },
-    { name = "pytest-cov", specifier = ">=5.0" },
-    { name = "pytest-sugar", specifier = ">=1.0" },
-    { name = "ruff", specifier = ">=0.4.8" },
-    { name = "ty", specifier = ">=0.0.1a1" },
-]
-docs = [
-    { name = "myst-parser", specifier = ">=3.0" },
-    { name = "pydata-sphinx-theme", specifier = ">=0.15" },
-    { name = "sphinx", specifier = ">=7.3" },
-]
-typing = [
-    { name = "pandas-stubs", specifier = ">=2.2" },
-    { name = "types-requests", specifier = ">=2.32" },
-]
-
-[[package]]
 name = "certifi"
 version = "2026.11.20"
 source = { registry = "https://pypi.org/simple" }
@@ -1307,6 +1229,84 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/ae/ff/0e6cd73832d97c3852284eda9bee2428c53a92bcf6f6aa4bda1e15314a59/pyarrow-26.0.1-cp315-cp315t-musllinux_1_2_aarch64.whl", hash = "sha256:b801300d65859adaf611c9c0a4cb39bd3cb1713b60b974ad20650a8a0f8af2fd", size = 55512474, upload-time = "2026-11-03T10:53:56.512Z" },
     { url = "https://files.pythonhosted.org/packages/f0/1e/43cdcf9719169f0228b3e516e5004ed0acfc3a4c70ce35e3f2a80a485baf/pyarrow-26.0.1-cp315-cp315t-musllinux_1_2_x86_64.whl", hash = "sha256:2623b6c20637c0e2c40be96bda3d127dde49d6e6734ad6e71df91a013e40a3c4", size = 58616300, upload-time = "2026-11-03T10:54:04.472Z" },
     { url = "https://files.pythonhosted.org/packages/df/bf/8e29b47c61fc961e92e96db129d5dc7b716c2091dfe05359e70f20d712b9/pyarrow-26.0.1-cp315-cp315t-win_amd64.whl", hash = "sha256:55b1d871f21c8ed249c93f7375a35c35aa9b7b3af6896405cb8a6b67ad9bc7f9", size = 29909417, upload-time = "2026-11-03T10:54:09.613Z" },
+]
+
+[[package]]
+name = "pybis-client"
+version = "0.1.0"
+source = { editable = "." }
+default-groups = ["dev", "typing"]
+dependencies = [
+    { name = "openpyxl" },
+    { name = "pandas" },
+    { name = "pyarrow" },
+    { name = "requests" },
+    { name = "wrapkit" },
+]
+
+[package.optional-dependencies]
+polars = [
+    { name = "polars" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "codespell" },
+    { name = "coverage" },
+    { name = "deptry" },
+    { name = "interrogate" },
+    { name = "mypy" },
+    { name = "polars", extra = ["rtcompat"] },
+    { name = "pytest" },
+    { name = "pytest-cov" },
+    { name = "pytest-sugar" },
+    { name = "ruff" },
+    { name = "ty" },
+]
+docs = [
+    { name = "myst-parser" },
+    { name = "pydata-sphinx-theme" },
+    { name = "sphinx", version = "9.1.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.13'" },
+    { name = "sphinx", version = "9.2.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.13'" },
+]
+typing = [
+    { name = "pandas-stubs" },
+    { name = "types-requests" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "openpyxl", specifier = ">=3.1" },
+    { name = "pandas", specifier = ">=2.2" },
+    { name = "polars", marker = "extra == 'polars'", specifier = ">=1.0" },
+    { name = "pyarrow", specifier = ">=15.0" },
+    { name = "requests", specifier = ">=2.28" },
+    { name = "wrapkit", specifier = ">=0.4,<0.5" },
+]
+provides-extras = ["polars"]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "codespell", specifier = ">=2.2.6" },
+    { name = "coverage", specifier = ">=7.4" },
+    { name = "deptry", specifier = ">=0.16" },
+    { name = "interrogate", specifier = ">=1.7" },
+    { name = "mypy", specifier = ">=1.8" },
+    { name = "polars", extras = ["rtcompat"], specifier = ">=1.0" },
+    { name = "pytest", specifier = ">=8.1" },
+    { name = "pytest-cov", specifier = ">=5.0" },
+    { name = "pytest-sugar", specifier = ">=1.0" },
+    { name = "ruff", specifier = ">=0.4.8" },
+    { name = "ty", specifier = ">=0.0.1a1" },
+]
+docs = [
+    { name = "myst-parser", specifier = ">=3.0" },
+    { name = "pydata-sphinx-theme", specifier = ">=0.15" },
+    { name = "sphinx", specifier = ">=7.3" },
+]
+typing = [
+    { name = "pandas-stubs", specifier = ">=2.2" },
+    { name = "types-requests", specifier = ">=2.32" },
 ]
 
 [[package]]

@@ -1,6 +1,6 @@
 cff-version: 1.2.0
 message: "If you use this software, please cite it using these metadata."
-title: "bis-api"
+title: "pybis-client"
 abstract: >-
   A small Python wrapper for the statistics API of the Bank for International Settlements (BIS), the SDMX 2.1 REST web service behind the BIS Data Portal. It lists dataflows, their dimensions and the codes that have data, builds series keys from dimension values, fetches BIS statistics (central bank policy rates, exchange rates, credit, property prices, consumer prices, banking and more) into typed long, wide or tidy pandas or polars DataFrames, downloads the Data Portal's bulk files, and offers incremental CSV updates and a command-line interface.
 type: software
@@ -11,8 +11,8 @@ authors:
 version: "0.1.0"
 date-released: "2026-12-05"
 license: MIT
-repository-code: "https://github.com/hmorao95/bis-api"
-url: "https://github.com/hmorao95/bis-api"
+repository-code: "https://github.com/hmorao95/pybis-client"
+url: "https://github.com/hmorao95/pybis-client"
 keywords:
   - bis
   - sdmx

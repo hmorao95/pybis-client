@@ -48,9 +48,9 @@ Example:
     >>> bis.bulk("WS_CBPOL", "csv_col", path="cbpol.zip")
 
 Command line:
-    bis-api dataflows --search "exchange"
-    bis-api data WS_CBPOL M.US+GB --start 2024-01 --out policy.csv
-    bis-api update-csv policy.csv WS_CBPOL M.US+GB --tidy
+    pybis-client dataflows --search "exchange"
+    pybis-client data WS_CBPOL M.US+GB --start 2024-01 --out policy.csv
+    pybis-client update-csv policy.csv WS_CBPOL M.US+GB --tidy
 """
 
 from __future__ import annotations
@@ -114,7 +114,7 @@ __all__ = [
 _PACKAGE = "pybis"
 
 # Distribution name, for the polars install hint.
-_DIST = "bis-api"
+_DIST = "pybis-client"
 
 #: Root of the BIS statistics API (SDMX 2.1 REST).
 BASE_URL = "https://stats.bis.org/api/v1"
@@ -162,7 +162,9 @@ _CSV = "application/vnd.sdmx.data+csv;version=2.0.0"
 _CSV_LABELS = f"{_CSV};labels=name"
 
 # User-Agent naming this project.
-_USER_AGENT = user_agent("bis-api", "0.1", "https://github.com/hmorao95/bis-api")
+_USER_AGENT = user_agent(
+    "pybis-client", "0.1", "https://github.com/hmorao95/pybis-client"
+)
 
 #: What a series key argument accepts: a key string (``M.US+GB``; empty
 #: parts are wildcards, ``+`` joins alternatives), a mapping of dimension ids
@@ -2739,7 +2741,7 @@ def main() -> None:
     """
     run(
         _Cli,
-        name="bis-api",
+        name="pybis-client",
         logger=_log,
         expected=(
             ValueError,

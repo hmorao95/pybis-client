@@ -5,7 +5,7 @@ may find it useful too.
 
 ## What this is
 
-`bis-api` is a small, typed Python wrapper for the statistics API of the Bank
+`pybis-client` is a small, typed Python wrapper for the statistics API of the Bank
 for International Settlements (BIS), the SDMX 2.1 REST web service behind the
 BIS Data Portal (`https://stats.bis.org/api/v1`), plus the Data Portal's
 bulk files (`https://data.bis.org/static/bulk`). The import package is
@@ -45,7 +45,7 @@ error handling and the CLI.
 
 ```bash
 uv sync
-uv run bis-api --help
+uv run pybis-client --help
 ```
 
 No API key is needed, and the test suite needs no network.
@@ -189,6 +189,14 @@ RESTful 2.1.0 specification.
 - CLI tests drive fire directly: `fire.Fire(core._Cli, command=[...])`.
 - Add tests for every new behavior; keep coverage healthy.
 
+## Citation and data terms
+
+Keep `CITATION.cff` and the README citation in step with each release (the
+author e-mail is the GitHub no-reply address), and keep the README "Data and
+terms" section true: the MIT License covers the code only, the BIS's terms of
+permitted use and the credit line are stated, and nothing that the BIS's terms
+forbid redistributing is committed or shipped in the package.
+
 ## Git and releases
 
 - Work on a branch (`feature/…`, `fix/…`, `chore/…`), open a PR, and squash-merge
@@ -200,6 +208,6 @@ RESTful 2.1.0 specification.
      citation and `uv.lock` (`uv lock`).
   3. Commit, push and wait for CI.
   4. Run `git tag -a vX.Y.Z` and `gh release create vX.Y.Z`.
-- The package is on PyPI as `bis-api`. Publishing a GitHub release runs
+- The package is on PyPI as `pybis-client`. Publishing a GitHub release runs
   `.github/workflows/publish.yml` (Trusted Publishing), which checks that the
   tag, `pyproject.toml` and `CITATION.cff` agree and uploads the build.
