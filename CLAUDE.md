@@ -22,4 +22,4 @@ Key reminders for this repo:
   citation and `uv.lock` together; publishing a GitHub release uploads to
   PyPI (`publish.yml`).
 - Citation and data terms: keep `CITATION.cff`, the README citation and the README
-  "Data and terms" section up to date; never commit or ship the BIS data.
+  "Data and terms" section up to date; commit or ship nothing that the BIS's terms forbid redistributing.
