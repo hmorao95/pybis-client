@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+### Changed
+
+- Renamed to `pybis-client` (was `bis-api`): the PyPI distribution and the repository (and the console command, where it carried the old name). The import package is unchanged.
+- Published to PyPI as `pybis-client`; wrapkit now comes from PyPI.
+
 ## [0.1.0] - 2026-12-05
 
 ### Added
@@ -49,5 +54,5 @@ and this project adheres to [Semantic Versioning](https://semver.org).
 - Requires Python 3.12 or later (3.10 reached end of life in October 2026);
   the lock carries soupsieve 4.x (security fixes).
 
-[Unreleased]: https://github.com/hmorao95/bis-api/compare/v0.1.0...HEAD
-[0.1.0]: https://github.com/hmorao95/bis-api/releases/tag/v0.1.0
+[Unreleased]: https://github.com/hmorao95/pybis-client/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/hmorao95/pybis-client/releases/tag/v0.1.0

@@ -586,7 +586,7 @@ def test_polars_missing_gives_hint(
         return real_import(name, *args, **kwargs)
 
     monkeypatch.setattr(builtins, "__import__", fake_import)
-    with pytest.raises(ImportError, match=r"bis-api\[polars\]"):
+    with pytest.raises(ImportError, match=r"pybis-client\[polars\]"):
         client.data(CBPOL, KEY, as_polars=True)
 
 
@@ -659,7 +659,7 @@ def test_request_headers_decoding_and_no_cache() -> None:
     assert call["timeout"] == pytest.approx(60.0)
     assert call["headers"]["Accept-Encoding"] == "gzip"
     assert call["headers"]["Accept"] == core._CSV
-    assert "bis-api" in call["headers"]["User-Agent"]  # the session had none
+    assert "pybis-client" in call["headers"]["User-Agent"]  # the session had none
     bis._request("dataflow/BIS/all/latest")
     assert (
         session.calls[1]["headers"]["Accept"] == "application/vnd.sdmx.structure+json"
@@ -669,7 +669,7 @@ def test_request_headers_decoding_and_no_cache() -> None:
 def test_default_session() -> None:
     """The default client's session sends the package User-Agent."""
     bis = BIS()
-    assert "bis-api" in str(bis.session.headers["User-Agent"])
+    assert "pybis-client" in str(bis.session.headers["User-Agent"])
     assert repr(bis) == "BIS(timeout=60.0)"
 
 
@@ -1033,7 +1033,9 @@ def test_main_turns_errors_into_exit_code(
     cli: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """An expected error prints one line and exits 1."""
-    monkeypatch.setattr(sys, "argv", ["bis-api", "data", CBPOL, KEY, "--start", "June"])
+    monkeypatch.setattr(
+        sys, "argv", ["pybis-client", "data", CBPOL, KEY, "--start", "June"]
+    )
     with pytest.raises(SystemExit) as excinfo:
         core.main()
     assert excinfo.value.code == 1

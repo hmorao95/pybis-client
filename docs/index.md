@@ -1,4 +1,4 @@
-# bis-api
+# pybis-client
 
 A small, typed Python wrapper for the statistics API of the Bank for
 International Settlements (BIS), the SDMX web service behind the BIS Data
