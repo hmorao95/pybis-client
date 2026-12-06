@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+### Changed
+
+- Published to PyPI as `bis-api`; wrapkit now comes from PyPI.
+
 ## [0.1.0] - 2026-12-05
 
 ### Added

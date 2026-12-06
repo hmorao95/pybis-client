@@ -5,8 +5,8 @@
 [![uv](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/uv/main/assets/badge/v0.json)](https://github.com/astral-sh/uv)
 [![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
 [![Checked with mypy](https://img.shields.io/badge/mypy-checked-2a6db2.svg)](https://mypy-lang.org/)
-[![Keep a Changelog](https://img.shields.io/badge/changelog-Keep%20a%20Changelog-orange.svg)](CHANGELOG.md)
-[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+[![Keep a Changelog](https://img.shields.io/badge/changelog-Keep%20a%20Changelog-orange.svg)](https://keepachangelog.com)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](https://opensource.org/license/mit)
 
 A small, typed Python wrapper for the statistics API of the
 [Bank for International Settlements (BIS)](https://data.bis.org/).
@@ -47,14 +47,17 @@ No API key is needed.
 
 ## Quickstart
 
-You need [git](https://git-scm.com/downloads) and
-[uv](https://docs.astral.sh/uv/) installed.
+Install it from PyPI (Python 3.12 or newer).
 
 ```bash
-git clone https://github.com/hmorao95/bis-api.git
-cd bis-api
-uv sync
+uv add bis-api        # or: pip install bis-api
+uv add "bis-api[polars]"        # polars output; or: pip install "bis-api[polars]"
+```
 
+The import name is `pybis` and the command is `bis-api`.
+In a uv project, run it with `uv run` (with pip, drop that prefix):
+
+```bash
 # Find a dataflow
 uv run bis-api dataflows --search "exchange"
 
@@ -62,13 +65,8 @@ uv run bis-api dataflows --search "exchange"
 uv run bis-api data WS_CBPOL M.US+GB --start 2020-01 --tidy --out policy.csv
 ```
 
-A bare output filename is written into the repo's `outputs/` folder (its
-contents are gitignored). Pass a path with a directory to write elsewhere.
-
-The package is not on PyPI. It depends on
-[wrapkit](https://github.com/hmorao95/wrapkit), which is installed from GitHub
-by tag. Install it from a clone (as above) or from GitHub. The import name is
-`pybis`.
+A bare output filename is written into an `outputs/` folder in the current
+directory. Pass a path with a directory to write elsewhere.
 
 ## Usage from Python
 
@@ -376,7 +374,7 @@ it if needed). Python 3.12 is the minimum supported version.
 
 ## Citation
 
-If you use this wrapper, please cite it (see [CITATION.cff](CITATION.cff)):
+If you use this wrapper, please cite it (see `CITATION.cff` in the source distribution):
 
 > Morão, H. (2026). *bis-api* (v0.1.0) [Software].
 > https://github.com/hmorao95/bis-api
@@ -385,7 +383,7 @@ Please also cite the BIS as the source of the data (below).
 
 ## Data and terms
 
-The MIT License ([LICENSE](LICENSE)) covers this code only, not the data.
+The MIT License (`LICENSE` in the source distribution) covers this code only, not the data.
 
 Data: [Bank for International Settlements](https://www.bis.org/), BIS Data
 Portal statistics. Under the BIS's
@@ -404,7 +402,7 @@ Portal statistics. Under the BIS's
   central banks and other authorities.
 - The APIs are provided "as is". The BIS may suspend them or limit any IP
   address's access at any time and without notice (see
-  [Request limits](#request-limits)). Users may not modify, distribute,
+  Request limits). Users may not modify, distribute,
   decompile or reverse engineer the APIs. This client only calls the public
   APIs and downloads the published files as any user would; it does none of
   those things.
@@ -423,5 +421,5 @@ For example: Source: Bank for International Settlements, Central bank policy
 rates (WS_CBPOL), accessed 5 December 2026.
 
 The test fixtures are small BIS answers, trimmed, plus two adapted files;
-see [tests/fixtures/NOTICE.md](tests/fixtures/NOTICE.md). This project is
+see `tests/fixtures/NOTICE.md` in the source repository. This project is
 not affiliated with or endorsed by the BIS.
