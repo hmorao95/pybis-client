@@ -1,0 +1,1290 @@
+"""
+Client for the Bank for International Settlements (BIS) statistics API.
+
+The BIS publishes its statistics (central bank policy rates, effective and
+bilateral exchange rates, credit to the non-financial sector, credit-to-GDP
+gaps, debt service ratios, property prices, consumer prices, banking,
+debt securities and derivatives statistics) through the BIS Data Portal
+(https://data.bis.org). Its statistics API is an SDMX 2.1 REST web service at
+``https://stats.bis.org/api/v1``. Data are grouped in dataflows owned by the
+agency ``BIS`` (``WS_CBPOL`` holds the policy rates), each series is
+addressed by a dot-separated key with one code per dimension of the
+dataflow's data structure (``M.US`` is the monthly US policy rate), and
+structure queries describe the dimensions and their code lists. No key is
+needed. The Data Portal also offers each dataflow as a bulk zip file.
+
+This module hides that behind a small, typed client. :class:`BIS`:
+
+  * lists the dataflows (:meth:`~BIS.dataflows`), a dataflow's dimensions
+    (:meth:`~BIS.dimensions`) and the codes of a dimension or attribute
+    (:meth:`~BIS.codes`), by default only the codes that have data,
+  * builds series keys from a mapping of dimension values
+    (:meth:`~BIS.build_key`), checking every code,
+  * fetches data into a typed long DataFrame, one row per series and
+    observation with every code's label and every attribute
+    (:meth:`~BIS.data`), or a wide one (``wide=True``), or the tidy long
+    shape shared with the other wrappers (``tidy=True``),
+  * tells what a dataflow or a key holds (:meth:`~BIS.availability`) and
+    when the Data Portal last rebuilt a dataflow's bulk file
+    (:meth:`~BIS.last_updated`),
+  * downloads the bulk files into memory or to a path of your choice
+    (:meth:`~BIS.bulk`),
+  * writes CSV/Excel/Parquet/JSON and keeps a CSV current by re-fetching a
+    look-back window and upserting (:meth:`~BIS.update_csv`),
+  * keeps to one request a second per host and stores nothing on disk
+    unless you export it.
+
+This is the only module of the package that makes HTTP requests.
+
+Data source (no API key needed):
+    https://data.bis.org/
+
+Example:
+    >>> from pybis import BIS
+    >>> bis = BIS()
+    >>> bis.data("WS_CBPOL", "M.US+GB", start="2024-01")
+    >>> bis.data("WS_CBPOL", {"freq": "M", "ref_area": ["US", "GB"]}, last_n=3)
+    >>> bis.bulk("WS_CBPOL", "csv_col", path="cbpol.zip")
+"""
+
+from __future__ import annotations
+
+import email.utils  # Parses the Last-Modified header.
+import json  # Structure messages are SDMX-JSON.
+import numbers  # Accepts numpy integers where ints are.
+import re  # Validates keys, flows and period labels.
+from collections.abc import Mapping  # Keys and code lists.
+from pathlib import Path  # Cross-platform paths for the outputs.
+from typing import TYPE_CHECKING, Any, Literal, overload
+
+import pandas as pd  # The tabular data type returned throughout.
+import requests  # HTTP client for the BIS web services.
+
+# Shared plumbing of the wrappers (logging, retries, frames, CLI).
+from wrapkit.frames import as_polars as _to_polars
+from wrapkit.http import (
+    RateLimit,
+    RetryPolicy,
+    Throttle,
+    get_with_retries,
+    user_agent,
+)
+from wrapkit.incremental import read_existing, select_new
+from wrapkit.io import write_frame
+from wrapkit.log import loggable, package_logger
+
+from pybis.exceptions import BISError, BlockedError
+from pybis.frames import _to_tidy, _to_wide, _typed
+from pybis.incremental import (
+    _LOOKBACK_DAYS,
+    _apply_update,
+    _checked,
+    _key_value,
+    _lookback_start,
+    _numeric,
+)
+from pybis.keys import _AGENCY, _Flow, _flow, _key_text, build_key
+from pybis.periods import _bound, _period_after, parse_period
+from pybis.structure import (
+    _actual_constraint,
+    _availability,
+    _check_codes,
+    _concept_name,
+    _find_component,
+    _json,
+    _parse_dataflows,
+    _parse_structure,
+)
+
+if TYPE_CHECKING:
+    # Imported only for type checking; these names are used purely in annotations.
+    import datetime as dt
+    from collections.abc import Sequence
+
+    import polars as pl
+    from wrapkit.io import FrameFormat
+
+    from pybis.keys import KeySpec
+    from pybis.structure import (
+        Availability,
+        _Structure,
+    )
+
+
+# Package name, also the logger name.
+_PACKAGE = "pybis"
+
+# Distribution name, for the polars install hint.
+_DIST = "pybis-client"
+
+#: Root of the BIS statistics API (SDMX 2.1 REST).
+BASE_URL = "https://stats.bis.org/api/v1"
+
+#: Folder of the BIS Data Portal's bulk download files.
+BULK_URL = "https://data.bis.org/static/bulk"
+
+#: The bulk file formats the Data Portal offers (not every dataflow has all
+#: of them; ``csv_flat`` and ``csv_col`` exist for every dataflow).
+BULK_FORMATS = (
+    "csv_flat",
+    "csv_col",
+    "csv_row",
+    "sdmx-compact-2.1",
+    "sdmx-generic-2.1",
+    "sdmx_edi",
+)
+
+#: The request limit this client keeps to, on each host. The BIS publishes
+#: no request rate; its terms reserve the right to limit or suspend any IP
+#: address's access to the APIs without notice, so the client picks a
+#: conservative one request a second. Every client in the process shares it.
+BIS_LIMIT = RateLimit(
+    requests_per_second=1,
+    source=(
+        "no published limit; data.bis.org/help/legal reserves the right to "
+        "limit IP access (read 2026-12-05); conservative choice"
+    ),
+)
+
+# Throttle keys: one request budget per host, shared by every client in the
+# process. The API and the bulk files are served by different hosts.
+_API_HOST = "stats.bis.org"
+_BULK_HOST = "data.bis.org"
+
+
+# Accept header of structure queries (SDMX-JSON).
+_STRUCTURE_JSON = "application/vnd.sdmx.structure+json"
+
+# Accept headers of data queries: SDMX-CSV 2.0, with or without the labels
+# of coded components. The API ignores the ``format`` parameter.
+_CSV = "application/vnd.sdmx.data+csv;version=2.0.0"
+_CSV_LABELS = f"{_CSV};labels=name"
+
+# User-Agent naming this project.
+_USER_AGENT = user_agent(
+    "pybis-client", "0.1", "https://github.com/hmorao95/pybis-client"
+)
+
+
+# The message of an SDMX-ML error answer.
+_XML_TEXT = re.compile(r"<(?:\w+:)?Text[^>]*>(.*?)</(?:\w+:)?Text>", re.DOTALL)
+
+
+# The start of the message of a 404 that means "the query matched nothing".
+_NO_DATA = "No data"
+
+
+# The package logger. As a library it only emits records; the NullHandler keeps
+# them silent until an application (or the CLI) attaches a handler.
+_log = package_logger(_PACKAGE)
+
+
+def _error_text(resp: requests.Response) -> str:
+    """
+    Extract a short error message from a BIS error answer.
+
+    The API answers errors as SDMX-ML ``<message:Error>`` documents (``No
+    data for data query against the dataflow: ...``); other answers can be
+    JSON, HTML pages or plain text.
+
+    Args:
+        resp (requests.Response): The failed answer.
+
+    Returns:
+        str: The message.
+    """
+    text = resp.content.decode("utf-8-sig", errors="replace").strip()
+    if text.startswith("{"):
+        try:
+            body = json.loads(text)
+        except ValueError:
+            body = None
+        if isinstance(body, dict) and body.get("message"):
+            return str(body["message"])[:300]
+    if text.startswith("<"):
+        if m := _XML_TEXT.search(text):
+            return " ".join(m[1].split())[:300]
+        return f"{resp.reason or 'error'} (an HTML error page)"
+    return text[:300] or resp.reason or "no details"
+
+
+def _is_blocked(resp: requests.Response) -> bool:
+    """
+    Tell whether a host refused a request with an HTML page.
+
+    Args:
+        resp (requests.Response): An answer.
+
+    Returns:
+        bool: True for a 403 whose body is an HTML page (a content-delivery
+        network's block or challenge), not an SDMX error message.
+    """
+    if resp.status_code != 403:  # ruff: ignore[magic-value-comparison] - HTTP 403
+        return False
+    head = resp.content[:4000].decode("utf-8", errors="replace").lstrip()
+    return head.startswith("<") and not head.startswith("<?xml")
+
+
+def _bulk_flow(flow: str, fmt: str) -> tuple[str, str]:
+    """
+    Check a bulk-file request and return the dataflow id and file name.
+
+    Args:
+        flow (str): The dataflow (its version, if any, is ignored: bulk files
+            hold the latest data).
+        fmt (str): One of :data:`BULK_FORMATS`.
+
+    Returns:
+        tuple[str, str]: The dataflow id and ``<ID>_<fmt>.zip``.
+
+    Raises:
+        ValueError: If the format is not a bulk format.
+    """
+    ref = _flow(flow)
+    if fmt not in BULK_FORMATS:
+        msg = f"fmt={fmt!r} is not a bulk format; use one of {', '.join(BULK_FORMATS)}."
+        raise ValueError(msg)
+    return ref.id, f"{ref.id}_{fmt}.zip"
+
+
+def _stream_zip(resp: requests.Response, partial: Path, name: str) -> int:
+    """
+    Stream a bulk zip file's body to a file.
+
+    Args:
+        resp (requests.Response): The streamed answer.
+        partial (Path): The file to write.
+        name (str): The bulk file's name, for the error message.
+
+    Returns:
+        int: The number of bytes written.
+
+    Raises:
+        BISError: If the body is not a zip file.
+    """
+    size = 0
+    with partial.open("wb") as out:
+        for chunk in resp.iter_content(chunk_size=1 << 20):
+            if size == 0 and not chunk.startswith(b"PK"):
+                msg = f"The BIS sent {name} but it is not a zip file: {chunk[:100]!r}"
+                raise BISError(msg)
+            out.write(chunk)
+            size += len(chunk)
+    return size
+
+
+# --------------------------------------------------------------------------- #
+# Client
+# --------------------------------------------------------------------------- #
+class BIS:
+    """
+    Client for the BIS statistics API and the Data Portal's bulk files.
+
+    One instance lists dataflows, describes their dimensions and codes, builds
+    series keys, pulls data into typed DataFrames and downloads bulk files.
+    Network access and retries are handled internally; every call goes to the
+    service and no answer is stored on disk unless you ask for a file. No API
+    key is needed.
+
+    The BIS publishes no request rate, so the client sends at most one
+    request a second to each host (:data:`BIS_LIMIT`): the API
+    (``stats.bis.org``) and the bulk files (``data.bis.org``) have one budget
+    each.
+
+    Args:
+        timeout (float): Per-request timeout in seconds.
+        requests_per_second (float | None): Rate of network requests per
+            host. ``None`` or ``0`` means :data:`BIS_LIMIT`, one a second; a
+            slower rate is allowed, a faster one raises
+            :class:`RateLimitError`. It cannot be turned off. Every client in
+            the process shares one budget per host.
+        max_retries (int): Retries after a 5xx answer or a dropped
+            connection, with exponential back-off (each retry also waits its
+            turn under the limit).
+        session (requests.Session | None): Optional pre-configured session.
+    """
+
+    def __init__(
+        self,
+        timeout: float = 60.0,
+        requests_per_second: float | None = None,
+        max_retries: int = 2,
+        session: requests.Session | None = None,
+    ) -> None:
+        """
+        Initialise the client; performs no network access.
+
+        Args:
+            timeout (float): Per-request timeout in seconds.
+            requests_per_second (float | None): Rate of network requests per
+                host; ``None`` or ``0`` for :data:`BIS_LIMIT`. A faster rate
+                raises :class:`RateLimitError` (from the throttle).
+            max_retries (int): Retries for 5xx answers and transport errors.
+            session (requests.Session | None): Optional pre-built HTTP session.
+        """
+        self.timeout = timeout
+        # A 429 would mean the BIS wants fewer requests (its terms let it
+        # limit an IP address): retrying would not help, so only server
+        # errors are retried.
+        self._policy = RetryPolicy(
+            max_retries=max_retries, statuses=frozenset({500, 502, 503, 504})
+        )
+        if session is None:
+            session = requests.Session()
+            session.headers["User-Agent"] = _USER_AGENT
+        self.session = session
+        self._throttle = Throttle(
+            requests_per_second, _log, limit=BIS_LIMIT, key=_API_HOST
+        )
+        self._bulk_throttle = Throttle(
+            requests_per_second, _log, limit=BIS_LIMIT, key=_BULK_HOST
+        )
+        # Per-client, in-memory memos of the dataflow list, structure
+        # messages and codes with data (reference metadata); nothing is
+        # written to disk.
+        self._flows: pd.DataFrame | None = None
+        self._structures: dict[tuple[str, str, str | None], _Structure] = {}
+        self._with_data: dict[tuple[str, str, str | None], Availability | None] = {}
+
+    def __repr__(self) -> str:
+        """
+        Describe the client.
+
+        Returns:
+            str: ``BIS(timeout=...)``.
+        """
+        return f"BIS(timeout={self.timeout!r})"
+
+    # ------------------------------------------------------------------ #
+    # HTTP
+    # ------------------------------------------------------------------ #
+    def _headers(self, accept: str | None = None) -> dict[str, str]:
+        """
+        Return the headers of one request.
+
+        Args:
+            accept (str | None): The Accept header, if any.
+
+        Returns:
+            dict[str, str]: gzip, the Accept header and, when the session has
+            none, the package User-Agent.
+        """
+        headers = {"Accept-Encoding": "gzip"}
+        if accept:
+            headers["Accept"] = accept
+        if "User-Agent" not in self.session.headers:
+            headers["User-Agent"] = _USER_AGENT
+        return headers
+
+    def _request(
+        self,
+        path: str,
+        params: Sequence[tuple[str, str]] = (),
+        *,
+        accept: str = _STRUCTURE_JSON,
+        missing_ok: bool = False,
+    ) -> str:
+        """
+        Perform one GET below :data:`BASE_URL` and return the body as text.
+
+        Waits its turn under :data:`BIS_LIMIT` (key ``stats.bis.org``), calls
+        the service (retrying 5xx answers and dropped connections) and turns
+        an HTTP error into a short message. Nothing is stored on disk.
+
+        Args:
+            path (str): Path below the base URL, e.g. ``"dataflow/BIS/all/latest"``.
+            params (Sequence[tuple[str, str]]): Query parameters.
+            accept (str): The Accept header: SDMX-JSON for structure queries,
+                SDMX-CSV for data.
+            missing_ok (bool): Answer ``""`` when the service says no data
+                matched (a 404 "No data for data query"), instead of raising.
+
+        An error answer raises :class:`BlockedError` (an HTML 403) or
+        :class:`BISError` (see :meth:`_raise_for`).
+
+        Returns:
+            str: The body.
+        """
+        url = f"{BASE_URL}/{path}"
+        _log.debug("GET %s %s", path, loggable(params, ()))
+        resp = get_with_retries(
+            self.session,
+            url,
+            policy=self._policy,
+            throttle=self._throttle,
+            logger=_log,
+            label=path,
+            params=list(params),
+            headers=self._headers(accept),
+            timeout=self.timeout,
+        )
+        if self._raise_for(resp, path, missing_ok=missing_ok):
+            return ""
+        return resp.content.decode("utf-8-sig", errors="replace")
+
+    @staticmethod
+    def _raise_for(resp: requests.Response, name: str, *, missing_ok: bool) -> bool:
+        """
+        Turn an error answer into an exception.
+
+        Args:
+            resp (requests.Response): The answer.
+            name (str): What was asked for, for the message.
+            missing_ok (bool): Let a 404 "No data" pass.
+
+        Returns:
+            bool: True when the answer is a 404 "No data" let pass (the query
+            matched nothing); False for a successful answer.
+
+        Raises:
+            BlockedError: If the host refused the request with an HTML page.
+            BISError: If the answer is another HTTP error.
+        """
+        if _is_blocked(resp):
+            msg = (
+                f"The BIS refused {name} (HTTP 403, an HTML page). The host may "
+                "be challenging automated clients, or limiting this IP address "
+                "(the BIS's terms allow it); wait before trying again."
+            )
+            raise BlockedError(msg)
+        if resp.status_code < 400:  # ruff: ignore[magic-value-comparison] - HTTP error statuses
+            return False
+        detail = _error_text(resp)
+        not_found = resp.status_code == 404  # ruff: ignore[magic-value-comparison] - HTTP 404
+        if missing_ok and not_found and detail.startswith(_NO_DATA):
+            _log.debug("No data for %s", name)
+            return True
+        msg = f"BIS API error (HTTP {resp.status_code}) for {name}: {detail}"
+        if resp.status_code == 429:  # ruff: ignore[magic-value-comparison] - HTTP 429
+            msg += ". The BIS asks for fewer requests; wait before trying again."
+        raise BISError(msg)
+
+    def _bulk_get(self, name: str, *, stream: bool = False) -> requests.Response:
+        """
+        GET one bulk file of the Data Portal.
+
+        Waits its turn under :data:`BIS_LIMIT` (key ``data.bis.org``).
+
+        Args:
+            name (str): The file name, ``WS_CBPOL_csv_col.zip``.
+            stream (bool): Leave the body unread, to stream it to a file.
+
+        Returns:
+            requests.Response: The answer (status below 400).
+
+        Raises:
+            BISError: If the file does not exist or the host answers with
+                another error.
+        """
+        resp = get_with_retries(
+            self.session,
+            f"{BULK_URL}/{name}",
+            policy=self._policy,
+            throttle=self._bulk_throttle,
+            logger=_log,
+            label=name,
+            headers=self._headers(),
+            timeout=self.timeout,
+            stream=stream,
+        )
+        if resp.status_code == 404:  # ruff: ignore[magic-value-comparison] - HTTP 404
+            resp.close()
+            msg = (
+                f"The BIS Data Portal has no bulk file {name} (HTTP 404). Not "
+                "every dataflow has every format; csv_flat and csv_col exist "
+                "for all. See https://data.bis.org/bulkdownload."
+            )
+            raise BISError(msg)
+        self._raise_for(resp, name, missing_ok=False)
+        return resp
+
+    def _bulk_head(self, name: str) -> requests.Response:
+        """
+        Ask for the headers of one bulk file (HEAD, nothing downloaded).
+
+        Waits its turn under :data:`BIS_LIMIT` (key ``data.bis.org``). A HEAD
+        request is not retried.
+
+        Args:
+            name (str): The file name.
+
+        Returns:
+            requests.Response: The answer (status below 400).
+
+        Raises:
+            BISError: If the file does not exist or the host answers with an
+                error.
+        """
+        self._bulk_throttle.wait()
+        _log.debug("HEAD %s", name)
+        resp = self.session.head(
+            f"{BULK_URL}/{name}",
+            headers=self._headers(),
+            timeout=self.timeout,
+            allow_redirects=True,
+        )
+        if resp.status_code == 404:  # ruff: ignore[magic-value-comparison] - HTTP 404
+            msg = f"The BIS Data Portal has no bulk file {name} (HTTP 404)."
+            raise BISError(msg)
+        self._raise_for(resp, name, missing_ok=False)
+        return resp
+
+    # ------------------------------------------------------------------ #
+    # Browsing
+    # ------------------------------------------------------------------ #
+    def dataflows(self, search: str | None = None) -> pd.DataFrame:
+        """
+        List the dataflows of the BIS statistics API.
+
+        The list (about thirty dataflows) is fetched once per client.
+
+        Args:
+            search (str | None): Keep the dataflows whose agency, id or name
+                contains this text, ignoring case.
+
+        Returns:
+            pd.DataFrame: Columns ``[agency, flow, version, name]``.
+        """
+        if self._flows is None:
+            text = self._request(
+                f"dataflow/{_AGENCY}/all/latest", [("detail", "allstubs")]
+            )
+            self._flows = _parse_dataflows(text)
+        flows = self._flows
+        if search:
+            needle = search.strip().lower()
+            text_cols = flows["agency"] + " " + flows["flow"] + " " + flows["name"]
+            flows = flows[
+                text_cols.str.lower().str.contains(needle, regex=False).to_numpy()
+            ]
+        return flows.reset_index(drop=True)
+
+    def _structure(self, flow: str | _Flow) -> _Structure:
+        """
+        Fetch (once per client) a dataflow's structure with its descendants.
+
+        One request brings the data structure, the concept names and the
+        code lists.
+
+        Args:
+            flow (str | _Flow): The dataflow.
+
+        Returns:
+            _Structure: The parsed structure.
+        """
+        ref = flow if isinstance(flow, _Flow) else _flow(flow)
+        memo = (ref.agency, ref.id, ref.version)
+        if memo not in self._structures:
+            text = self._request(
+                f"dataflow/{ref.structure_path()}", [("references", "descendants")]
+            )
+            self._structures[memo] = _parse_structure(text, ref)
+        return self._structures[memo]
+
+    def _flow_availability(self, flow: str | _Flow) -> Availability | None:
+        """
+        Fetch (once per client) the codes with data of a whole dataflow.
+
+        Args:
+            flow (str | _Flow): The dataflow.
+
+        Returns:
+            Availability | None: The codes with data, or ``None`` when the
+            BIS sends none.
+        """
+        ref = flow if isinstance(flow, _Flow) else _flow(flow)
+        memo = (ref.agency, ref.id, ref.version)
+        if memo not in self._with_data:
+            text = self._request(f"availableconstraint/{ref.text()}/all")
+            found = _actual_constraint(_json(text))
+            self._with_data[memo] = _availability(found) if found is not None else None
+        return self._with_data[memo]
+
+    def dimensions(self, flow: str) -> pd.DataFrame:
+        """
+        Describe a dataflow's key: its dimensions in order.
+
+        The first call for a dataflow sends two requests (the structure and
+        the codes with data); both are remembered by the client.
+
+        Args:
+            flow (str): The dataflow, ``WS_CBPOL`` or ``BIS,WS_CBPOL``.
+
+        Returns:
+            pd.DataFrame: Columns ``[position, dimension, name, codelist,
+            codes, with_data]``: the dimension id, its concept name, its code
+            list, the number of codes in the list and the number of them that
+            have data in this dataflow (``<NA>`` when the BIS sends no
+            availability).
+        """
+        spec = self._structure(flow)
+        found = self._flow_availability(spec.flow)
+        avail = found.codes if found else None
+        frame = pd.DataFrame(
+            [
+                {
+                    "position": d.position,
+                    "dimension": d.id,
+                    "name": _concept_name(spec, d),
+                    "codelist": d.codelist[1] if d.codelist else None,
+                    "codes": len(spec.codelists.get(d.codelist, {})) if d.codelist else 0,
+                    "with_data": len(avail.get(d.id, ())) if avail is not None else None,
+                }
+                for d in spec.dimensions
+            ],
+            columns=["position", "dimension", "name", "codelist", "codes", "with_data"],
+        )  # fmt: skip
+        frame["with_data"] = frame["with_data"].astype("Int64")
+        return frame
+
+    def codes(
+        self,
+        flow: str,
+        dimension: str,
+        search: str | None = None,
+        *,
+        with_data: bool = True,
+    ) -> pd.DataFrame:
+        """
+        List the codes of a dimension (or a coded attribute such as ``UNIT_MEASURE``).
+
+        Args:
+            flow (str): The dataflow.
+            dimension (str): A dimension or attribute id, ignoring case.
+            search (str | None): Keep the codes whose code or name contains
+                this text, ignoring case.
+            with_data (bool): Keep only the codes that have data in this
+                dataflow (BIS code lists are shared and hold many codes a
+                dataflow does not use). This costs one request the first time
+                a client sees the dataflow. Attributes, and dataflows without
+                availability, list every code.
+
+        Returns:
+            pd.DataFrame: Columns ``[code, name]``.
+
+        Raises:
+            ValueError: If the dataflow has no such dimension or attribute, or
+                it is not coded.
+        """
+        spec = self._structure(flow)
+        found = _find_component(spec, dimension)
+        if found.codelist is None:
+            msg = f"{spec.flow.id}'s {found.id} is free text, without a code list."
+            raise ValueError(msg)
+        listing = spec.codelists.get(found.codelist, {})
+        frame = pd.DataFrame(list(listing.items()), columns=["code", "name"])
+        is_dimension = any(d.id == found.id for d in spec.dimensions)
+        if with_data and is_dimension:
+            avail = self._flow_availability(spec.flow)
+            kept = avail.codes.get(found.id) if avail is not None else None
+            if kept is not None:
+                frame = frame[frame["code"].isin(kept).to_numpy()]
+        if search:
+            needle = search.strip().lower()
+            text = frame["code"].str.lower() + " " + frame["name"].str.lower()
+            frame = frame[text.str.contains(needle, regex=False).to_numpy()]
+        return frame.reset_index(drop=True)
+
+    def build_key(self, flow: str, values: Mapping[str, Any] | None = None) -> str:
+        """
+        Build a series key for a dataflow from dimension values.
+
+        Reads the dimension order from the dataflow's structure (one request,
+        then remembered) and checks every code against the dimension's code
+        list; see :func:`build_key`.
+
+        Args:
+            flow (str): The dataflow.
+            values (Mapping[str, Any] | None): Dimension id (any case) to a
+                code, ``+``-joined codes, a list of codes or ``None``; missing
+                dimensions are wildcards.
+
+        Returns:
+            str: The key, such as ``M.US+GB``.
+        """
+        spec = self._structure(flow)
+        key = build_key([d.id for d in spec.dimensions], values or {})
+        _check_codes(spec, key)
+        return key
+
+    def _target(self, flow: str, key: KeySpec) -> tuple[_Flow, str]:
+        """
+        Resolve a dataflow and a key argument.
+
+        The structure is fetched only for a mapping of dimension values.
+
+        Args:
+            flow (str): The dataflow.
+            key (KeySpec): A key string, a mapping or ``None``.
+
+        Returns:
+            tuple[_Flow, str]: The dataflow and the key.
+        """
+        ref = _flow(flow)
+        if isinstance(key, Mapping):
+            return ref, self.build_key(flow, key)
+        text = _key_text(key) if key is not None else "all"
+        if text == "all":
+            _log.warning(
+                "%s: asking for every series ('all'); on a large dataflow this "
+                "is a big answer. Narrow the key or the period, or use the "
+                "bulk file (bulk()).",
+                ref.id,
+            )
+        return ref, text
+
+    # ------------------------------------------------------------------ #
+    # Availability and updates
+    # ------------------------------------------------------------------ #
+    def availability(self, flow: str, key: KeySpec = None) -> Availability:
+        """
+        Ask what a dataflow, or a key of it, holds.
+
+        One ``availableconstraint`` request, never remembered: the service
+        computes the series count and the codes with data per dimension.
+
+        Args:
+            flow (str): The dataflow.
+            key (KeySpec): A key string or mapping, or ``None`` for the whole
+                dataflow.
+
+        Returns:
+            Availability: Series count and codes with data per dimension.
+
+        Raises:
+            BISError: If the BIS sends no availability.
+        """
+        if key is None:
+            ref, text_key = _flow(flow), "all"
+        else:
+            ref, text_key = self._target(flow, key)
+        text = self._request(f"availableconstraint/{ref.text()}/{text_key}")
+        found = _actual_constraint(_json(text))
+        if found is None:
+            msg = f"The BIS sent no availability for {ref.text()}."
+            raise BISError(msg)
+        return _availability(found)
+
+    def last_updated(self, flow: str) -> pd.Timestamp | None:
+        """
+        Return when the Data Portal last rebuilt a dataflow's bulk file.
+
+        The API itself gives no update time; the Data Portal rebuilds a
+        dataflow's bulk files at each release, so their ``Last-Modified``
+        header tells when the dataflow last changed. One HEAD request to
+        ``data.bis.org``, nothing downloaded. Compare it with the time of
+        your last download and skip the download when nothing changed.
+
+        Args:
+            flow (str): The dataflow.
+
+        Returns:
+            pd.Timestamp | None: The time (UTC), or ``None`` when the host
+            sends no ``Last-Modified`` header.
+        """
+        _, name = _bulk_flow(flow, "csv_col")
+        stamp = self._bulk_head(name).headers.get("Last-Modified")
+        if not stamp:
+            return None
+        try:
+            when = email.utils.parsedate_to_datetime(stamp)
+        except (TypeError, ValueError):
+            return None
+        return pd.Timestamp(when).tz_convert("UTC")
+
+    # ------------------------------------------------------------------ #
+    # Bulk files
+    # ------------------------------------------------------------------ #
+    @overload
+    def bulk(self, flow: str, fmt: str = ..., path: None = ...) -> bytes: ...
+
+    @overload
+    def bulk(self, flow: str, fmt: str = ..., path: str | Path = ...) -> Path: ...
+
+    def bulk(
+        self, flow: str, fmt: str = "csv_flat", path: str | Path | None = None
+    ) -> bytes | Path:
+        """
+        Download a dataflow's bulk file from the BIS Data Portal.
+
+        The Data Portal (https://data.bis.org/bulkdownload) offers each
+        dataflow as a zip file in several formats: ``csv_flat`` (one row per
+        observation, SDMX-CSV with ``CODE: Label`` cells), ``csv_col`` (one
+        row per series, one column per period), ``csv_row`` (one row per
+        period, one column per series), ``sdmx-compact-2.1``,
+        ``sdmx-generic-2.1`` and ``sdmx_edi``. Some are large (the unzipped
+        ``csv_flat`` of the policy rates is about 480 MB). The client never
+        keeps a copy: without ``path`` the zip comes back as bytes in memory;
+        with ``path`` it is streamed to that file (or, for an existing
+        folder, to the file's own name inside it).
+
+        One request to ``data.bis.org``.
+
+        Args:
+            flow (str): The dataflow, ``WS_CBPOL`` (a version is ignored).
+            fmt (str): One of :data:`BULK_FORMATS`.
+            path (str | Path | None): Where to write the zip; ``None`` to
+                return its bytes.
+
+        Returns:
+            bytes | Path: The zip's bytes, or the path written.
+
+        Raises:
+            BISError: If the answer is not a zip file.
+        """
+        _, name = _bulk_flow(flow, fmt)
+        if path is None:
+            resp = self._bulk_get(name)
+            body = resp.content
+            if not body.startswith(b"PK"):
+                msg = f"The BIS sent {name} but it is not a zip file: {body[:100]!r}"
+                raise BISError(msg)
+            _log.info("Downloaded %s (%d bytes)", name, len(body))
+            return body
+        target = Path(path)
+        if target.is_dir():
+            target /= name
+        partial = target.with_name(f"{target.name}.part")
+        resp = self._bulk_get(name, stream=True)
+        try:
+            size = _stream_zip(resp, partial, name)
+        except BaseException:
+            partial.unlink(missing_ok=True)
+            raise
+        finally:
+            resp.close()
+        partial.replace(target)
+        _log.info("Wrote %s (%d bytes) to %s", name, size, target)
+        return target
+
+    # ------------------------------------------------------------------ #
+    # Data
+    # ------------------------------------------------------------------ #
+    def _fetch_long(
+        self,
+        flow: str,
+        key: KeySpec = None,
+        start: str | dt.date | None = None,
+        end: str | dt.date | None = None,
+        *,
+        first_n: int | None = None,
+        last_n: int | None = None,
+        labels: bool = True,
+    ) -> pd.DataFrame:
+        """
+        Run one data query and return the typed long frame.
+
+        Args:
+            flow (str): The dataflow.
+            key (KeySpec): The series key.
+            start (str | dt.date | None): Inclusive first period.
+            end (str | dt.date | None): Inclusive last period.
+            first_n (int | None): At most this many observations per series,
+                from the first.
+            last_n (int | None): At most this many observations per series,
+                from the latest.
+            labels (bool): Ask for the labels of the codes as well.
+
+        Returns:
+            pd.DataFrame: The rows.
+
+        Raises:
+            ValueError: For a bad bound, a start after the end or a bad count.
+        """
+        lo, hi = _bound(start, "start"), _bound(end, "end")
+        # The end covers its whole period: 2024-07 to 2024 is a valid range.
+        if lo and hi and parse_period(lo) >= _period_after(hi):
+            msg = f"start={start!r} is after end={end!r}."
+            raise ValueError(msg)
+        firsts, lasts = _count(first_n, "first_n"), _count(last_n, "last_n")
+        ref, text_key = self._target(flow, key)
+        params: list[tuple[str, str]] = []
+        for name, value in (
+            ("startPeriod", lo),
+            ("endPeriod", hi),
+            ("firstNObservations", firsts),
+            ("lastNObservations", lasts),
+        ):
+            if value is not None:
+                params.append((name, value))
+        body = self._request(
+            f"data/{ref.text()}/{text_key}",
+            params,
+            accept=_CSV_LABELS if labels else _CSV,
+            missing_ok=True,
+        )
+        frame, _ = _typed(body)
+        _log.info("%s/%s: fetched %d rows", ref.id, text_key, len(frame))
+        return frame
+
+    @overload
+    def data(
+        self,
+        flow: str,
+        key: KeySpec = ...,
+        start: str | dt.date | None = ...,
+        end: str | dt.date | None = ...,
+        *,
+        first_n: int | None = ...,
+        last_n: int | None = ...,
+        labels: bool = ...,
+        wide: bool = ...,
+        tidy: bool = ...,
+        as_polars: Literal[False] = ...,
+    ) -> pd.DataFrame: ...
+
+    @overload
+    def data(
+        self,
+        flow: str,
+        key: KeySpec = ...,
+        start: str | dt.date | None = ...,
+        end: str | dt.date | None = ...,
+        *,
+        first_n: int | None = ...,
+        last_n: int | None = ...,
+        labels: bool = ...,
+        wide: bool = ...,
+        tidy: bool = ...,
+        as_polars: Literal[True],
+    ) -> pl.DataFrame: ...
+
+    def data(
+        self,
+        flow: str,
+        key: KeySpec = None,
+        start: str | dt.date | None = None,
+        end: str | dt.date | None = None,
+        *,
+        first_n: int | None = None,
+        last_n: int | None = None,
+        labels: bool = True,
+        wide: bool = False,
+        tidy: bool = False,
+        as_polars: bool = False,
+    ) -> pd.DataFrame | pl.DataFrame:
+        """
+        Fetch data of a dataflow into a DataFrame.
+
+        The default (long) frame has one row per series and observation:
+        ``key`` (the dimension codes joined by dots, ``M.US``), each
+        dimension's code and its label (``ref_area``, ``ref_area_label``,
+        ...), the raw ``time_period`` label, ``date`` (the first day of the
+        period), ``obs_value`` (float) and each attribute's code and, for
+        coded attributes, its label (``unit_measure``, ``obs_status``,
+        ``title``, ...), all as text under the BIS's ids in lower case. Rows
+        are sorted by key, then date.
+
+        ``wide=True`` pivots to ``date`` plus one column per series key;
+        ``tidy=True`` returns the long shape shared with the other wrappers:
+        ``date``, the key's dimensions, ``value`` and ``unit`` (the unit of
+        measure with ``UNIT_MULT`` folded in: ``US dollar millions``).
+
+        A query that matches nothing returns an empty frame. Both period
+        bounds are inclusive; a coarser label covers its whole period
+        (``end="2024"`` includes 2024-Q4 and 2024-12).
+
+        Each call is one request; a mapping key adds one structure request
+        the first time a client sees the dataflow. Keep keys narrow: ``all``
+        (or no key) asks for the whole dataflow; for that, :meth:`bulk` is
+        the better route.
+
+        Args:
+            flow (str): The dataflow: ``WS_CBPOL`` (the agency is ``BIS``),
+                ``BIS,WS_CBPOL`` or ``BIS,WS_CBPOL,1.0`` (a pinned version).
+            key (KeySpec): A key string (``M.US+GB``; empty parts are
+                wildcards, ``+`` joins alternatives), a mapping of dimension
+                values (``{"freq": "M", "ref_area": ["US", "GB"]}``, checked
+                against the code lists) or ``None`` for every series.
+            start (str | dt.date | None): Inclusive first period.
+            end (str | dt.date | None): Inclusive last period.
+            first_n (int | None): At most this many observations per series,
+                counting from the first.
+            last_n (int | None): At most this many observations per series,
+                counting back from the latest.
+            labels (bool): Include the label columns; ``False`` asks for the
+                codes only (a smaller answer).
+            wide (bool): Return one column per series.
+            tidy (bool): Return the tidy long shape.
+            as_polars (bool): Return a polars DataFrame (needs the ``polars``
+                extra).
+
+        A bad argument raises ``ValueError``; an error answer from the service
+        raises :class:`BISError`.
+
+        Returns:
+            pd.DataFrame | pl.DataFrame: The observations.
+
+        Raises:
+            ValueError: If both ``wide`` and ``tidy`` are asked for.
+        """
+        if wide and tidy:
+            msg = "Pick one of wide=True and tidy=True."
+            raise ValueError(msg)
+        frame = self._fetch_long(
+            flow, key, start, end, first_n=first_n, last_n=last_n, labels=labels
+        )
+        if tidy:
+            frame = _to_tidy(frame)
+        elif wide:
+            frame = _to_wide(frame)
+        return _to_polars(frame, _DIST) if as_polars else frame
+
+    def _fetch(
+        self, flow: str, key: KeySpec, kwargs: Mapping[str, Any]
+    ) -> pd.DataFrame:
+        """
+        Run :meth:`data` for a pandas result, ignoring ``as_polars``.
+
+        Args:
+            flow (str): The dataflow.
+            key (KeySpec): The key.
+            kwargs (Mapping[str, Any]): Further :meth:`data` arguments.
+
+        Returns:
+            pd.DataFrame: The rows.
+        """
+        options = {k: v for k, v in kwargs.items() if k != "as_polars"}
+        return self.data(flow, key, **options, as_polars=False)
+
+    # ------------------------------------------------------------------ #
+    # Export
+    # ------------------------------------------------------------------ #
+    def _write(
+        self,
+        path: str | Path,
+        fmt: FrameFormat,
+        flow: str,
+        key: KeySpec,
+        kwargs: Mapping[str, Any],
+    ) -> Path:
+        """
+        Fetch with :meth:`data` and write the result.
+
+        Args:
+            path (str | Path): Destination.
+            fmt (FrameFormat): Output format.
+            flow (str): The dataflow.
+            key (KeySpec): The key.
+            kwargs (Mapping[str, Any]): Further :meth:`data` arguments.
+
+        Returns:
+            Path: The path written.
+        """
+        frame = self._fetch(flow, key, kwargs)
+        written = write_frame(frame, path, fmt)
+        _log.info("Wrote %d rows to %s", len(frame), written)
+        return written
+
+    def to_csv(
+        self, path: str | Path, flow: str, key: KeySpec = None, **kwargs: Any
+    ) -> Path:
+        """
+        Fetch with :meth:`data` and write a CSV.
+
+        Args:
+            path (str | Path): Destination ``.csv`` path.
+            flow (str): The dataflow.
+            key (KeySpec): The key.
+            **kwargs (Any): Further :meth:`data` arguments.
+
+        Returns:
+            Path: The path written.
+        """
+        return self._write(path, "csv", flow, key, kwargs)
+
+    def to_excel(
+        self, path: str | Path, flow: str, key: KeySpec = None, **kwargs: Any
+    ) -> Path:
+        """
+        Fetch with :meth:`data` and write an Excel workbook (sheet ``data``).
+
+        Args:
+            path (str | Path): Destination ``.xlsx`` path.
+            flow (str): The dataflow.
+            key (KeySpec): The key.
+            **kwargs (Any): Further :meth:`data` arguments.
+
+        Returns:
+            Path: The path written.
+        """
+        return self._write(path, "excel", flow, key, kwargs)
+
+    def to_parquet(
+        self, path: str | Path, flow: str, key: KeySpec = None, **kwargs: Any
+    ) -> Path:
+        """
+        Fetch with :meth:`data` and write a Parquet file.
+
+        Args:
+            path (str | Path): Destination ``.parquet`` path.
+            flow (str): The dataflow.
+            key (KeySpec): The key.
+            **kwargs (Any): Further :meth:`data` arguments.
+
+        Returns:
+            Path: The path written.
+        """
+        return self._write(path, "parquet", flow, key, kwargs)
+
+    def to_json(
+        self, path: str | Path, flow: str, key: KeySpec = None, **kwargs: Any
+    ) -> Path:
+        """
+        Fetch with :meth:`data` and write JSON records (ISO dates).
+
+        Args:
+            path (str | Path): Destination ``.json`` path.
+            flow (str): The dataflow.
+            key (KeySpec): The key.
+            **kwargs (Any): Further :meth:`data` arguments.
+
+        Returns:
+            Path: The path written.
+        """
+        return self._write(path, "json", flow, key, kwargs)
+
+    # ------------------------------------------------------------------ #
+    # Incremental update
+    # ------------------------------------------------------------------ #
+    def new_observations(
+        self,
+        existing: pd.DataFrame | str | Path,
+        flow: str,
+        key: KeySpec = None,
+        *,
+        include_revisions: bool = True,
+        **kwargs: Any,
+    ) -> pd.DataFrame:
+        """
+        Fetch only the observations missing from an already-extracted set.
+
+        The file-free building block behind :meth:`update_csv`: it fetches with
+        :meth:`data` and returns the rows whose key (series key and date; in
+        the tidy shape the dimensions and date) is not in ``existing``, plus,
+        with ``include_revisions``, rows whose values have since changed. Pass
+        ``start`` to limit the fetch.
+
+        Args:
+            existing (pd.DataFrame | str | Path): The prior extract (long or
+                tidy), or a path to its CSV (a missing file counts as empty).
+            flow (str): The dataflow.
+            key (KeySpec): The key.
+            include_revisions (bool): Also return revised rows.
+            **kwargs (Any): Further :meth:`data` arguments (``start``,
+                ``tidy``, ...); not ``wide``.
+
+        Returns:
+            pd.DataFrame: The new (and revised) rows.
+        """
+        tidy = bool(kwargs.get("tidy"))
+        _no_wide(kwargs)
+        fresh = self._fetch(flow, key, kwargs)
+        if fresh.empty:
+            return fresh
+        keys, values = _key_value(fresh, tidy=tidy)
+        prior = read_existing(existing, fresh, _numeric(values))
+        if len(prior.columns):  # an empty DataFrame() means nothing stored yet
+            source = (
+                "The existing extract"
+                if isinstance(existing, pd.DataFrame)
+                else existing
+            )
+            _checked(prior, source, tidy=tidy)
+        new = select_new(
+            fresh, prior, keys, values, include_revisions=include_revisions
+        )
+        _log.info("%s: %d new/revised rows versus the existing extract", flow, len(new))
+        return new
+
+    def update_csv(
+        self,
+        path: str | Path,
+        flow: str,
+        key: KeySpec = None,
+        *,
+        lookback_days: int = _LOOKBACK_DAYS,
+        **kwargs: Any,
+    ) -> pd.DataFrame:
+        """
+        Incrementally update a CSV with new and revised observations.
+
+        On the first run the full extract is written. Later runs re-fetch a
+        look-back window: from ``lookback_days`` (730 by default) before the
+        earliest of the series' last stored dates. The rows are upserted on
+        the key (series key and date; in the tidy shape the dimensions and
+        date): new rows are appended, changed values overwrite stale ones,
+        and stored history is kept. An unchanged file is left untouched. An
+        explicit ``start`` replaces the look-back. Use the same key and
+        filters on every run.
+
+        Each run is one data request. To save it when nothing changed, check
+        :meth:`last_updated` first.
+
+        Args:
+            path (str | Path): CSV to create or update in place.
+            flow (str): The dataflow.
+            key (KeySpec): The key.
+            lookback_days (int): Days re-fetched before the earliest of the
+                series' last stored dates.
+            **kwargs (Any): Further :meth:`data` arguments (``start``,
+                ``end``, ``tidy``, ``labels``, ...); not ``wide``.
+
+        Returns:
+            pd.DataFrame: The rows newly added or revised; empty when the file
+            was already up to date.
+        """
+        path = Path(path)
+        tidy = bool(kwargs.get("tidy"))
+        _no_wide(kwargs)
+        options = {k: v for k, v in kwargs.items() if k not in {"tidy", "as_polars"}}
+        stored = path.exists() and path.stat().st_size > 0
+        if stored and options.get("start") is None:
+            options["start"] = _lookback_start(path, lookback_days, tidy=tidy)
+        long = self.data(flow, key, **options)
+        fresh = _to_tidy(long) if tidy else long
+        if not stored:
+            if fresh.empty:
+                _log.info("Nothing to write to %s", path)
+                return fresh
+            write_frame(fresh, path, "csv")
+            _log.info("Created %s with %d rows", path, len(fresh))
+            return fresh
+        return _apply_update(path, fresh, tidy=tidy)
+
+
+def _count(value: int | None, name: str) -> str | None:
+    """
+    Check an observation count.
+
+    Args:
+        value (int | None): The count.
+        name (str): The argument name.
+
+    Returns:
+        str | None: The count as text, or ``None``.
+
+    Raises:
+        ValueError: If the count is not a positive whole number.
+    """
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, numbers.Integral) or value < 1:
+        msg = f"{name} must be a positive whole number, got {value!r}."
+        raise ValueError(msg)
+    return str(int(value))
+
+
+def _no_wide(kwargs: Mapping[str, Any]) -> None:
+    """
+    Refuse the wide shape for incremental updates.
+
+    Args:
+        kwargs (Mapping[str, Any]): The :meth:`BIS.data` arguments.
+
+    Raises:
+        ValueError: If ``wide`` is set.
+    """
+    if kwargs.get("wide"):
+        msg = "Incremental updates keep the long or tidy shape, not wide=True."
+        raise ValueError(msg)

@@ -1,61 +1,78 @@
 API reference
 =============
 
-Client
-------
+Every name below is also importable from :mod:`pybis` itself
+(``from pybis import BIS``).
 
-.. autoclass:: pybis.BIS
+Client (``pybis.client``)
+-------------------------
+
+.. autoclass:: pybis.client.BIS
    :members:
    :undoc-members:
    :show-inheritance:
 
-.. autoclass:: pybis.Availability
+.. autoclass:: pybis.structure.Availability
 
-Keys and periods
-----------------
+Keys and periods (``pybis.keys``, ``pybis.periods``)
+----------------------------------------------------
 
-.. autofunction:: pybis.build_key
+.. autofunction:: pybis.keys.build_key
 
-.. autofunction:: pybis.parse_period
+.. autofunction:: pybis.periods.parse_period
 
-.. data:: pybis.KeySpec
+.. data:: pybis.keys.KeySpec
 
    What a ``key`` argument accepts: a key string such as ``M.US+GB`` (an
    empty part is a wildcard, ``+`` joins alternatives), a mapping of
    dimension ids to a code, a ``+``-joined string, a list of codes or
    ``None`` (wildcard), or ``None`` for every series of the dataflow.
 
-Errors
-------
+Errors (``pybis.exceptions``)
+-----------------------------
 
-.. autoclass:: pybis.BISError
+.. autoclass:: pybis.exceptions.BISError
 
-.. autoclass:: pybis.BlockedError
+.. autoclass:: pybis.exceptions.BlockedError
 
 Constants
 ---------
 
-.. data:: pybis.BASE_URL
+.. data:: pybis.client.BASE_URL
 
    Root of the BIS statistics API, ``https://stats.bis.org/api/v1``.
 
-.. data:: pybis.BULK_URL
+.. data:: pybis.client.BULK_URL
 
    Folder of the Data Portal's bulk files, ``https://data.bis.org/static/bulk``.
 
-.. data:: pybis.BULK_FORMATS
+.. data:: pybis.client.BULK_FORMATS
 
    The bulk file formats: ``csv_flat``, ``csv_col``, ``csv_row``,
    ``sdmx-compact-2.1``, ``sdmx-generic-2.1`` and ``sdmx_edi``.
 
-.. data:: pybis.BIS_LIMIT
+.. data:: pybis.client.BIS_LIMIT
 
    The request limit every client keeps to on each host: one request a
    second. The BIS publishes no rate and reserves the right to limit IP
    access; this is a conservative choice. A client built with a faster
    ``requests_per_second`` raises ``pybis.RateLimitError``.
 
-Command line
-------------
+Helper modules
+--------------
 
-.. autofunction:: pybis.main
+These modules hold the client's pure helpers (no HTTP); most of their
+functions are private.
+
+.. automodule:: pybis.structure
+
+.. automodule:: pybis.frames
+
+.. automodule:: pybis.incremental
+
+Command line (``pybis.cli``)
+----------------------------
+
+.. autofunction:: pybis.cli.cli
+
+.. autofunction:: pybis.cli.main

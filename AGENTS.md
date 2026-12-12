@@ -18,9 +18,24 @@ a python-fire CLI. There is no response cache.
 
 Layout:
 
-- `src/pybis/`: the package (`core.py` is the whole implementation;
-  `__init__.py` re-exports; `__main__.py` enables `python -m`).
-- `tests/`: network-mocked pytest suite, plus one test marked `live`.
+- `src/pybis/`: the package.
+  - `__init__.py` re-exports the public names and defines `__version__`.
+  - `client.py`: the `BIS` client, the limit and the HTTP helpers; the only
+    module that makes HTTP requests.
+  - `exceptions.py`: `BISError`, `BlockedError` (and wrapkit's
+    `RateLimitError`, re-exported).
+  - `keys.py`: dataflow references, `KeySpec` and `build_key`.
+  - `periods.py`: period labels (`parse_period`) and bounds.
+  - `structure.py`: SDMX-JSON structure messages, `Availability`, code checks.
+  - `frames.py`: SDMX-CSV answers into the long, wide and tidy shapes.
+  - `incremental.py`: the look-back window and upsert of `update_csv`.
+  - `cli.py`: the Fire CLI, `main()` and `cli()`, the console-script entry
+    point (`pybis-client = "pybis.cli:cli"`).
+  - `__main__.py` enables `python -m pybis`.
+  `client` may import the helper modules, never `cli`.
+- `tests/`: network-mocked pytest suite, one `test_<module>.py` per module,
+  shared fakes in `tests/fakes.py` and fixtures in `tests/conftest.py`; the
+  one test marked `live` is in `test_live.py`.
   `tests/fixtures/` holds small BIS answers, trimmed, and two adapted files
   (see its `NOTICE.md`; BIS statistics may be reproduced with the BIS cited
   as the source).
@@ -187,7 +202,7 @@ RESTful 2.1.0 specification.
 
 ## Tests
 
-- Feed the fake service in `tests/test_pybis.py` (`FakeBis.request`, which
+- Feed the fake service in `tests/fakes.py` (`FakeBis.request`, which
   routes paths to fixtures and treats unknown data paths as "no data"; it
   ignores `startPeriod`, so assert on the parameters sent) by monkeypatching
   `BIS._request` (the `client` fixture), or pass a `FakeSession` (which
@@ -196,7 +211,8 @@ RESTful 2.1.0 specification.
   state, so the spacing costs nothing in tests.
 - New fixtures: keep them small, credit the BIS and list them in
   `tests/fixtures/NOTICE.md`, saying whether they were trimmed or adapted.
-- CLI tests drive fire directly: `fire.Fire(core._Cli, command=[...])`.
+- CLI tests drive fire directly: `fire.Fire(cli._Cli, command=[...])`; they
+  patch `pybis.cli.BIS`.
 - Add tests for every new behavior; keep coverage healthy.
 
 ## Citation and data terms
@@ -243,10 +259,11 @@ forbid redistributing is committed or shipped in the package.
 - **Commit as the repo owner.** Do not skip hooks or bypass signing.
 - **Releasing** (SemVer):
   1. Move the `[Unreleased]` changelog items under a new version.
-  2. Bump the version in `pyproject.toml`, `CITATION.cff`, the README
-     citation and `uv.lock` (`uv lock`).
+  2. Bump the version in `pyproject.toml`, `src/pybis/__init__.py`,
+     `CITATION.cff`, the README citation and `uv.lock` (`uv lock`).
   3. Commit, push and wait for CI.
   4. Run `git tag -a vX.Y.Z` and `gh release create vX.Y.Z`.
 - The package is on PyPI as `pybis-client`. Publishing a GitHub release runs
   `.github/workflows/publish.yml` (Trusted Publishing), which checks that the
-  tag, `pyproject.toml` and `CITATION.cff` agree and uploads the build.
+  tag, `pyproject.toml`, `CITATION.cff` and `__version__` agree and uploads
+  the build.

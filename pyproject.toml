@@ -35,7 +35,9 @@ Issues = "https://github.com/hmorao95/pybis-client/issues"
 "Data source" = "https://data.bis.org/"
 
 [project.scripts]
-pybis-client = "pybis.core:main"
+# cli(), not main() directly: the console-script wrapper passes the entry
+# point's return value to sys.exit; cli() returns None and sets UTF-8 pipes.
+pybis-client = "pybis.cli:cli"
 
 [dependency-groups]
 dev = [
