@@ -2,10 +2,12 @@
 
 [![PyPI](https://img.shields.io/pypi/v/pybis-client.svg)](https://pypi.org/project/pybis-client/)
 [![CI](https://github.com/hmorao95/pybis-client/actions/workflows/ci.yml/badge.svg)](https://github.com/hmorao95/pybis-client/actions/workflows/ci.yml)
+[![Docs](https://github.com/hmorao95/pybis-client/actions/workflows/docs.yml/badge.svg)](https://github.com/hmorao95/pybis-client/actions/workflows/docs.yml)
 [![Python](https://img.shields.io/badge/python-3.12%2B-blue.svg)](https://www.python.org/downloads/)
 [![uv](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/uv/main/assets/badge/v0.json)](https://github.com/astral-sh/uv)
 [![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
 [![Checked with mypy](https://img.shields.io/badge/mypy-checked-2a6db2.svg)](https://mypy-lang.org/)
+[![zizmor](https://img.shields.io/badge/%F0%9F%8C%88-zizmor-white?labelColor=white)](https://zizmor.sh/)
 [![Keep a Changelog](https://img.shields.io/badge/changelog-Keep%20a%20Changelog-orange.svg)](https://keepachangelog.com)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](https://opensource.org/license/mit)
 
@@ -348,6 +350,59 @@ uv run pybis-client update-csv policy.csv WS_CBPOL M.US --log-file bis.log
 `--log-level` takes `debug`, `info`, `warning` (the default, which keeps the
 CLI quiet) or `error`. When a command fails, the full traceback goes to the log
 (visible with `--log-level debug`, always kept in `--log-file`).
+
+## Layout
+
+<!-- docs-layout-start -->
+
+The package follows the [layout shared by every wrapkit-based
+wrapper](https://github.com/hmorao95/wrapkit#wrapper-layout): `client.py` is
+the only module that makes HTTP requests and `cli.py` holds the command line
+and its entry point `pybis.cli:cli`.
+
+```text
+src/pybis/
+  __init__.py          Public package interface for `pybis`.
+  __main__.py          Run the command-line interface as `python -m pybis`.
+  cli.py               Command-line interface: the `pybis-client` console
+                       script and `python -m pybis`.
+  client.py            Client for the Bank for International Settlements (BIS)
+                       statistics API.
+  exceptions.py        Exceptions raised by `pybis`.
+  frames.py            Turning SDMX-CSV answers into DataFrames: the long, wide
+                       and tidy shapes (no HTTP).
+  incremental.py       Incremental CSV updates: the look-back window, shape
+                       checks and the upsert (no HTTP).
+  keys.py              Dataflow references and series keys (no HTTP).
+  periods.py           SDMX period labels: parsing them into dates and checking
+                       period bounds (no HTTP).
+  structure.py         Reading SDMX-JSON structure messages: dimensions, codes
+                       and availability (no HTTP).
+tests/
+  __init__.py          Tests for pybis (never the network, but for the
+                       live-marked test).
+  conftest.py          Shared pytest fixtures.
+  fakes.py             Fakes shared by the tests: an in-memory BIS service and
+                       a fake HTTP session.
+  test_cli.py          Tests for `pybis.cli`: the Fire commands and the entry
+                       point.
+  test_client.py       Tests for `pybis.client`, never on the network.
+  test_exceptions.py   Tests for `pybis.exceptions`.
+  test_frames.py       Tests for `pybis.frames`.
+  test_incremental.py  Tests for `pybis.incremental`.
+  test_init.py         Tests for `pybis` itself: the version and the public
+                       names.
+  test_keys.py         Tests for `pybis.keys`.
+  test_live.py         One live smoke test (opt in with `-m live`).
+  test_main.py         Tests for `pybis.__main__` (`python -m pybis`).
+  test_periods.py      Tests for `pybis.periods`.
+  test_structure.py    Tests for `pybis.structure`.
+  fixtures/            Recorded or synthetic answers; NOTICE.md gives their
+                       source.
+docs/                  Sphinx site.
+```
+
+<!-- docs-layout-end -->
 
 ## Development
 
