@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org).
 
 ### Changed
 
+- Require wrapkit 0.6 (`wrapkit>=0.6,<0.7`), whose `write_frame`
+  refuses Excel output to a `.xls` name instead of writing an `.xlsx`
+  workbook under it.
 - Renamed to `pybis-client` (was `bis-api`): the PyPI distribution and the repository (and the console command, where it carried the old name). The import package is unchanged.
 - Published to PyPI as `pybis-client`; wrapkit now comes from PyPI.
 - Maintenance: pre-commit hooks are pinned to commit SHAs and also check
