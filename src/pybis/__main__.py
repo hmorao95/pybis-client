@@ -1,14 +1,10 @@
 """
-Module entry point enabling ``python -m pybis``.
+Run the command-line interface as ``python -m pybis``.
 
-Running the package as a module delegates to :func:`pybis.core.main`, which
-launches the Fire-generated command-line interface, the same as the
-``pybis-client`` console script.
+The ``pybis-client`` console script runs the same :func:`pybis.cli.cli`.
 """
 
-from __future__ import annotations
-
-from pybis.core import main
+from pybis.cli import cli
 
 if __name__ == "__main__":
-    main()
+    cli()

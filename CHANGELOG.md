@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org).
 - Require wrapkit 0.6 (`wrapkit>=0.6,<0.7`), whose `write_frame`
   refuses Excel output to a `.xls` name instead of writing an `.xlsx`
   workbook under it.
+- Code moved to the standard wrapper layout: `core.py` is split into `client.py` (`BIS` and the limit), `exceptions.py` (`BISError`, `BlockedError`), `keys.py` (dataflows, `KeySpec`, `build_key`), `periods.py` (`parse_period`), `structure.py` (structure messages, `Availability`), `frames.py` (the long, wide and tidy shapes), `incremental.py` (`update_csv` helpers) and `cli.py` (the Fire CLI). The console script now targets `pybis.cli:cli`, and `pybis.__version__` gives the version. Public imports from `pybis` and the `pybis-client` command are unchanged.
 - Renamed to `pybis-client` (was `bis-api`): the PyPI distribution and the repository (and the console command, where it carried the old name). The import package is unchanged.
 - Published to PyPI as `pybis-client`; wrapkit now comes from PyPI.
 - Maintenance: pre-commit hooks are pinned to commit SHAs and also check

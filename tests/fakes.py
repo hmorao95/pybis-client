@@ -1,0 +1,142 @@
+"""
+Fakes shared by the tests: an in-memory BIS service and a fake HTTP session.
+
+The fake service answers with SDMX-JSON structure messages and SDMX-CSV
+answers trimmed from the live service (``tests/fixtures``, see its
+``NOTICE.md``).
+"""
+
+from __future__ import annotations
+
+import io
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, cast
+
+import requests
+
+from pybis import BIS, BISError
+from pybis import client as client_module
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+
+
+FIXTURES = Path(__file__).parent / "fixtures"
+
+CBPOL = "BIS,WS_CBPOL"
+KEY = "M.US+GB"
+MIXED = "D+Q+A.US+XM+JP"
+_DIMS = ["FREQ", "REF_AREA"]
+
+# A tiny zip file (made here, not BIS data) standing in for a bulk file.
+_ZIP = b"PK\x03\x04" + b"\x00" * 60
+
+
+def _load(name: str) -> str:
+    """Read one fixture as text."""
+    return (FIXTURES / name).read_text("utf-8")
+
+
+# --------------------------------------------------------------------------- #
+# A fake BIS service
+# --------------------------------------------------------------------------- #
+class FakeBis:
+    """An in-memory stand-in for the BIS statistics API."""
+
+    def __init__(self) -> None:
+        """Set up the fake."""
+        self.data: dict[str, str] = {
+            f"data/{CBPOL}/{KEY}": "cbpol_monthly.csv",
+            f"data/{CBPOL}/{MIXED}": "cbpol_mixed.csv",
+            "data/BIS,WS_EER/M.N.B.US+GB": "eer_attributes.csv",
+        }
+        self.revised = False
+        self.calls: list[tuple[str, dict[str, str], str]] = []
+
+    def data_calls(self) -> list[tuple[str, dict[str, str]]]:
+        """The data requests so far."""
+        return [(p, q) for p, q, _ in self.calls if p.startswith("data/")]
+
+    def request(
+        self,
+        path: str,
+        params: Any = (),
+        *,
+        accept: str = client_module._STRUCTURE_JSON,
+        missing_ok: bool = False,
+    ) -> str:
+        """Answer one request like the service would."""
+        query = dict(params)
+        self.calls.append((path, query, accept))
+        if path == "dataflow/BIS/all/latest":
+            return _load("dataflows.json")
+        if path in {"dataflow/BIS/WS_CBPOL/latest", "dataflow/BIS/WS_CBPOL/1.0"}:
+            return _load("structure_cbpol.json")
+        if path == f"availableconstraint/{CBPOL}/all":
+            return _load("available_cbpol.json")
+        if path.startswith(f"availableconstraint/{CBPOL}/"):
+            return _load("available_key.json")
+        if path in self.data:
+            name = self.data[path]
+            if self.revised and name == "cbpol_monthly.csv":
+                name = "cbpol_revised.csv"
+            if accept == client_module._CSV and name == "cbpol_monthly.csv":
+                name = "cbpol_monthly_codes.csv"
+            return _load(name)
+        if path.startswith("data/") and missing_ok:
+            return ""
+        msg = f"BIS API error (HTTP 404) for {path}: No Dataflow exists"
+        raise BISError(msg)
+
+
+class FakeResponse:
+    """A minimal stand-in for :class:`requests.Response`."""
+
+    def __init__(
+        self,
+        status: int,
+        text: str | bytes = "",
+        headers: dict[str, str] | None = None,
+    ) -> None:
+        """Set up the fake."""
+        self.status_code = status
+        self.content = text if isinstance(text, bytes) else text.encode("utf-8")
+        self.text = self.content.decode("utf-8", errors="replace")
+        self.reason = "Reason"
+        self.headers: dict[str, str] = headers or {}
+        self.closed = False
+
+    def iter_content(self, chunk_size: int = 1) -> Iterator[bytes]:
+        """Yield the body in chunks."""
+        body = io.BytesIO(self.content)
+        while chunk := body.read(min(chunk_size, 16)):
+            yield chunk
+
+    def close(self) -> None:
+        """Mark the answer closed."""
+        self.closed = True
+
+
+class FakeSession:
+    """Answers GETs and HEADs from a queue of responses and records the calls."""
+
+    def __init__(self, *responses: FakeResponse) -> None:
+        """Set up the fake."""
+        self.responses = list(responses)
+        self.calls: list[dict[str, Any]] = []
+        self.headers: dict[str, str] = {}
+
+    def get(self, url: str, **kwargs: Any) -> FakeResponse:
+        """Return the next queued response."""
+        self.calls.append({"method": "GET", "url": url, **kwargs})
+        return self.responses.pop(0)
+
+    def head(self, url: str, **kwargs: Any) -> FakeResponse:
+        """Return the next queued response."""
+        self.calls.append({"method": "HEAD", "url": url, **kwargs})
+        return self.responses.pop(0)
+
+
+def _session_client(session: FakeSession, **kwargs: Any) -> BIS:
+    """Build a client on a fake session (the throttle's sleeps are recorded)."""
+    return BIS(session=cast("requests.Session", session), **kwargs)

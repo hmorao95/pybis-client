@@ -1,24 +1,19 @@
-"""Unit tests for :mod:`pybis`.
+"""
+Tests for :mod:`pybis.client`, never on the network.
 
-The tests never touch the network: a small in-memory BIS service answers the
-client with SDMX-JSON structure messages and SDMX-CSV answers trimmed from
-the live service (``tests/fixtures``, see its ``NOTICE.md``). It is fed to
-the client by monkeypatching :meth:`BIS._request` (the API's HTTP choke
-point), or a fake ``requests.Session`` is put underneath it.
+The fake service is fed to the client by monkeypatching :meth:`BIS._request`
+(the API's HTTP choke point), or a fake ``requests.Session`` is put
+underneath it.
 """
 
 from __future__ import annotations
 
 import builtins
-import datetime as dt
-import io
 import json
 import logging
-import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
-import fire
 import numpy as np
 import pandas as pd
 import polars as pl
@@ -33,192 +28,24 @@ from pybis import (
     BISError,
     BlockedError,
     RateLimitError,
-    build_key,
-    core,
-    parse_period,
+    structure,
+)
+from pybis import client as client_module
+from tests.fakes import (
+    _DIMS,
+    _ZIP,
+    CBPOL,
+    KEY,
+    MIXED,
+    FakeBis,
+    FakeResponse,
+    FakeSession,
+    _load,
+    _session_client,
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
-
-FIXTURES = Path(__file__).parent / "fixtures"
-
-CBPOL = "BIS,WS_CBPOL"
-KEY = "M.US+GB"
-MIXED = "D+Q+A.US+XM+JP"
-_DIMS = ["FREQ", "REF_AREA"]
-
-# A tiny zip file (made here, not BIS data) standing in for a bulk file.
-_ZIP = b"PK\x03\x04" + b"\x00" * 60
-
-
-def _load(name: str) -> str:
-    """Read one fixture as text."""
-    return (FIXTURES / name).read_text("utf-8")
-
-
-# --------------------------------------------------------------------------- #
-# A fake BIS service
-# --------------------------------------------------------------------------- #
-class FakeBis:
-    """An in-memory stand-in for the BIS statistics API."""
-
-    def __init__(self) -> None:
-        """Set up the fake."""
-        self.data: dict[str, str] = {
-            f"data/{CBPOL}/{KEY}": "cbpol_monthly.csv",
-            f"data/{CBPOL}/{MIXED}": "cbpol_mixed.csv",
-            "data/BIS,WS_EER/M.N.B.US+GB": "eer_attributes.csv",
-        }
-        self.revised = False
-        self.calls: list[tuple[str, dict[str, str], str]] = []
-
-    def data_calls(self) -> list[tuple[str, dict[str, str]]]:
-        """The data requests so far."""
-        return [(p, q) for p, q, _ in self.calls if p.startswith("data/")]
-
-    def request(
-        self,
-        path: str,
-        params: Any = (),
-        *,
-        accept: str = core._STRUCTURE_JSON,
-        missing_ok: bool = False,
-    ) -> str:
-        """Answer one request like the service would."""
-        query = dict(params)
-        self.calls.append((path, query, accept))
-        if path == "dataflow/BIS/all/latest":
-            return _load("dataflows.json")
-        if path in {"dataflow/BIS/WS_CBPOL/latest", "dataflow/BIS/WS_CBPOL/1.0"}:
-            return _load("structure_cbpol.json")
-        if path == f"availableconstraint/{CBPOL}/all":
-            return _load("available_cbpol.json")
-        if path.startswith(f"availableconstraint/{CBPOL}/"):
-            return _load("available_key.json")
-        if path in self.data:
-            name = self.data[path]
-            if self.revised and name == "cbpol_monthly.csv":
-                name = "cbpol_revised.csv"
-            if accept == core._CSV and name == "cbpol_monthly.csv":
-                name = "cbpol_monthly_codes.csv"
-            return _load(name)
-        if path.startswith("data/") and missing_ok:
-            return ""
-        msg = f"BIS API error (HTTP 404) for {path}: No Dataflow exists"
-        raise BISError(msg)
-
-
-@pytest.fixture(autouse=True)
-def _close_cli_log_handlers() -> Iterator[None]:
-    """Remove the handlers a CLI run attached, so no log file stays open."""
-    yield
-    logger = logging.getLogger("pybis")
-    for handler in list(logger.handlers):
-        if getattr(handler, core._CLI_HANDLER_FLAG, False):
-            logger.removeHandler(handler)
-            handler.close()
-    logger.setLevel(logging.NOTSET)
-
-
-@pytest.fixture
-def fake() -> FakeBis:
-    """The fake service behind the ``client`` fixture."""
-    return FakeBis()
-
-
-@pytest.fixture
-def client(monkeypatch: pytest.MonkeyPatch, fake: FakeBis) -> BIS:
-    """A client answered by the fake service."""
-    monkeypatch.setattr(
-        BIS,
-        "_request",
-        lambda self, path, params=(), *, accept=core._STRUCTURE_JSON, missing_ok=False: (
-            fake.request(path, params, accept=accept, missing_ok=missing_ok)
-        ),
-    )
-    return BIS()
-
-
-# --------------------------------------------------------------------------- #
-# Periods
-# --------------------------------------------------------------------------- #
-@pytest.mark.parametrize(
-    ("label", "expected"),
-    [
-        ("2025", "2025-01-01"),
-        ("2025-A1", "2025-01-01"),
-        ("2026-S1", "2026-01-01"),
-        ("2026-s2", "2026-07-01"),
-        ("2024-Q3", "2024-07-01"),
-        ("2025-12", "2025-12-01"),
-        ("2025-M03", "2025-03-01"),
-        ("2026-W43", "2026-10-19"),
-        ("2026-11-03", "2026-11-03"),
-    ],
-)
-def test_parse_period(label: str, expected: str) -> None:
-    """Each frequency's label maps to the first day of its period."""
-    assert parse_period(label) == pd.Timestamp(expected)
-
-
-@pytest.mark.parametrize("label", ["2024-13", "2024Q2", "2025-W53", "2024-02-30", "24"])
-def test_parse_period_rejects(label: str) -> None:
-    """Labels that are not periods are rejected."""
-    with pytest.raises(ValueError, match="Cannot parse period"):
-        parse_period(label)
-
-
-def test_bounds() -> None:
-    """Bounds keep their labels; dates become ISO days."""
-    assert core._bound(None, "start") is None
-    assert core._bound(" 2024-q2 ", "start") == "2024-Q2"
-    assert core._bound(dt.date(2024, 6, 3), "start") == "2024-06-03"
-    assert (
-        core._bound(dt.datetime(2024, 6, 3, 15, 0, tzinfo=dt.UTC), "end")
-        == "2024-06-03"
-    )
-    with pytest.raises(ValueError, match=r"end='June' is not a period"):
-        core._bound("June", "end")
-    assert core._period_after("2024-Q4") == pd.Timestamp("2025-01-01")
-
-
-# --------------------------------------------------------------------------- #
-# Dataflows and keys
-# --------------------------------------------------------------------------- #
-def test_flow_references() -> None:
-    """Bare ids belong to BIS; AGENCY,ID and AGENCY,ID,VERSION; case is kept."""
-    bare = core._flow("WS_CBPOL")
-    assert bare == core._Flow("BIS", "WS_CBPOL", None)
-    assert bare.text() == CBPOL
-    assert bare.structure_path() == "BIS/WS_CBPOL/latest"
-    assert core._flow(" BIS , WS_CBPOL ").text() == CBPOL
-    pinned = core._flow("BIS,WS_TC,2.0")
-    assert pinned.version == "2.0"
-    assert pinned.text() == "BIS,WS_TC,2.0"
-    assert pinned.structure_path() == "BIS/WS_TC/2.0"
-    assert core._flow("BIS,WS_CBPOL,latest").version is None
-    with pytest.raises(ValueError, match="is not a dataflow reference"):
-        core._flow("BIS/WS_CBPOL")
-
-
-def test_build_key() -> None:
-    """Keys follow the dimension order; missing dimensions are wildcards."""
-    assert build_key(_DIMS, {"ref_area": ["US", "GB"], "Freq": "M"}) == "M.US+GB"
-    assert build_key(_DIMS, {"ref_area": "US", "freq": None}) == ".US"
-    assert build_key(["A", "B"], {"a": 5, "b": np.int64(7)}) == "5.7"
-    assert build_key(_DIMS, {}) == "."
-    with pytest.raises(ValueError, match=r"Unknown dimension\(s\) COUNTRY"):
-        build_key(_DIMS, {"country": "US"})
-
-
-def test_key_text() -> None:
-    """Key strings lose blanks; 'all' means every series; bad characters fail."""
-    assert core._key_text(" M.US ") == "M.US"
-    assert core._key_text("") == "all"
-    assert core._key_text("ALL") == "all"
-    with pytest.raises(ValueError, match="is not a series key"):
-        core._key_text("M/../US")
+    pass
 
 
 def test_dataflows(client: BIS, fake: FakeBis) -> None:
@@ -232,7 +59,11 @@ def test_dataflows(client: BIS, fake: FakeBis) -> None:
     assert tc["name"] == "Total credit"
     assert client.dataflows("exchange")["flow"].tolist() == ["WS_EER", "WS_XRU"]
     assert fake.calls == [
-        ("dataflow/BIS/all/latest", {"detail": "allstubs"}, core._STRUCTURE_JSON)
+        (
+            "dataflow/BIS/all/latest",
+            {"detail": "allstubs"},
+            client_module._STRUCTURE_JSON,
+        )
     ]
 
 
@@ -287,53 +118,7 @@ def test_client_build_key_checks_codes(client: BIS) -> None:
     with pytest.raises(ValueError, match="'ZZ' is not a code of WS_CBPOL's REF_AREA"):
         client.build_key(CBPOL, {"ref_area": "ZZ"})
     spec = client._structure(CBPOL)
-    core._check_codes(spec._replace(codelists={}), "X.X")
-
-
-def test_structure_errors() -> None:
-    """Messages without the dataflow or a data structure are errors."""
-    text = _load("structure_cbpol.json")
-    with pytest.raises(BISError, match="sent no dataflow BIS,WS_TC"):
-        core._parse_structure(text, core._flow("WS_TC"))
-    message = json.loads(text)
-    message["data"]["dataStructures"] = []
-    with pytest.raises(BISError, match="no data structure"):
-        core._parse_structure(json.dumps(message), core._flow("WS_CBPOL"))
-    with pytest.raises(BISError, match="not JSON"):
-        core._json("<xml/>")
-    with pytest.raises(BISError, match="not an SDMX-JSON message"):
-        core._json("[1, 2]")
-    assert core._json('{"meta": {}}') == {}
-
-
-def test_helpers_fallbacks() -> None:
-    """URNs, names, concepts and constraints fall back sensibly."""
-    assert core._urn("urn:x.Codelist=BIS:CL_FREQ(1.0)") == ("BIS", "CL_FREQ", "1.0", "")
-    assert (
-        core._urn("urn:x.Concept=BIS:STANDALONE_CONCEPT_SCHEME(1.0).FREQ")[3] == "FREQ"
-    )
-    assert core._urn(None) == ("", "", "", "")
-    assert core._name({"name": "Plain"}) == "Plain"
-    assert core._name({"id": "ID"}) == "ID"
-    spec = core._parse_structure(_load("structure_cbpol.json"), core._flow("WS_CBPOL"))
-    other = spec.dimensions[1]._replace(concept=("ELSEWHERE", "REF_AREA"))
-    assert core._concept_name(spec, other) == "Reference area"
-    unknown = spec.dimensions[0]._replace(id="ZZ", concept=("X", "ZZ"))
-    assert core._concept_name(spec, unknown) == "ZZ"
-    bare = core._component({"id": "X"})
-    assert bare == core._Component("X", None, None, ("", "X"))
-    assert (
-        core._actual_constraint({"contentConstraints": [{"type": "Allowed"}]}) is None
-    )
-    role = {"dataConstraints": [{"role": "Actual", "id": "C"}]}
-    assert core._actual_constraint(role) == {"role": "Actual", "id": "C"}
-    assert core._availability({"id": "X"}) == core.Availability("", None, {})
-    keyed = core._availability(
-        {"annotations": [{"id": "series_count", "title": "n/a"}],
-         "cubeRegions": [{"keyValues": [{"id": "FREQ", "values": [{"value": "M"}]},
-                                        {"id": "X", "values": []}]}]}
-    )  # fmt: skip
-    assert keyed == core.Availability("", None, {"FREQ": ("M",)})
+    structure._check_codes(spec._replace(codelists={}), "X.X")
 
 
 # --------------------------------------------------------------------------- #
@@ -408,7 +193,7 @@ def test_data_long_frame(client: BIS, fake: FakeBis) -> None:
     assert frame["source_ref"].iloc[0] == "Bank of England"
     assert frame["obs_pre_break"].isna().all()
     assert fake.data_calls() == [(f"data/{CBPOL}/{KEY}", {"startPeriod": "2026-07"})]
-    assert fake.calls[0][2] == core._CSV_LABELS
+    assert fake.calls[0][2] == client_module._CSV_LABELS
     assert len(fake.calls) == 1  # a key string: one request
 
 
@@ -418,7 +203,7 @@ def test_data_codes_only(client: BIS, fake: FakeBis) -> None:
     assert not any(c.endswith("_label") for c in frame.columns)
     assert list(frame.columns[:3]) == ["key", "freq", "ref_area"]
     assert len(frame) == 10
-    assert fake.calls[-1][2] == core._CSV
+    assert fake.calls[-1][2] == client_module._CSV
 
 
 def test_data_mapping_key(client: BIS, fake: FakeBis) -> None:
@@ -500,19 +285,6 @@ def test_attribute_rows_are_spread(client: BIS) -> None:
     assert set(tidy["unit"]) == {"Index, 2020 = 100"}
 
 
-def test_spread_attributes_edge_cases() -> None:
-    """Rows without dimensions fill everything; empty attribute rows do nothing."""
-    frame = pd.DataFrame(
-        {"freq": ["M", None, "M"], "time_period": ["2024-01", None, None],
-         "obs_value": ["1", None, None], "unit": [None, "X", None],
-         "note": [None, None, None]}
-    )  # fmt: skip
-    spread = core._spread_attributes(frame, ["freq"])
-    assert spread["unit"].tolist() == ["X"]
-    only = frame.iloc[[0]]
-    assert core._spread_attributes(only, ["freq"]).equals(only)
-
-
 def test_wide_and_tidy(client: BIS) -> None:
     """Wide: one column per key; tidy: the shared long shape."""
     wide = client.data(CBPOL, KEY, wide=True)
@@ -524,47 +296,6 @@ def test_wide_and_tidy(client: BIS) -> None:
     assert str(tidy["ref_area"].dtype) == "string"
     codes = client.data(CBPOL, KEY, tidy=True, labels=False)
     assert set(codes["unit"]) == {"368"}  # the code without labels
-
-
-def test_unit_label() -> None:
-    """The unit with UNIT_MULT folded in."""
-    assert core._unit_label("US dollar", "0") == "US dollar"
-    assert core._unit_label("US dollar", float("nan")) == "US dollar"
-    assert core._unit_label("US dollar", "9") == "US dollar billions"
-    assert core._unit_label(None, "6") is pd.NA
-    assert core._unit_label(pd.NA, "6") is pd.NA
-
-
-def test_tidy_without_unit_columns() -> None:
-    """A frame without unit columns gets an empty unit."""
-    frame = pd.DataFrame(
-        {"key": ["A"], "ref_area": ["A"], "time_period": ["2024"],
-         "date": [pd.Timestamp("2024-01-01")], "obs_value": [1.0]}
-    )  # fmt: skip
-    assert core._to_tidy(frame)["unit"].isna().all()
-    assert core._dimension_columns(pd.DataFrame()) == []
-
-
-def test_csv_header() -> None:
-    """Label columns are told apart; a body that is not SDMX-CSV is an error."""
-    names, dims, labels = core._columns(
-        ["STRUCTURE", "STRUCTURE_ID", "STRUCTURE_NAME", "ACTION", "FREQ",
-         "Frequency", "CATEGORY", "CATEGORY", "TIME_PERIOD", "OBS_VALUE",
-         "COMMENTARY", "OBS_STATUS", "Observation Status"]
-    )  # fmt: skip
-    assert names == [
-        "", "", "", "", "freq", "freq_label", "category", "category_label",
-        "time_period", "obs_value", "commentary", "obs_status", "obs_status_label",
-    ]  # fmt: skip
-    assert dims == ["freq", "category"]
-    assert labels
-    with pytest.raises(BISError, match="not SDMX-CSV"):
-        core._typed("FREQ,REF_AREA\nM,US\n")
-    assert core._typed("")[0].empty
-    header_only = _load("cbpol_monthly.csv").splitlines()[0] + "\n"
-    frame, dims = core._typed(header_only)
-    assert frame.empty
-    assert dims == ["freq", "ref_area"]
 
 
 def test_polars_output(client: BIS) -> None:
@@ -590,75 +321,19 @@ def test_polars_missing_gives_hint(
         client.data(CBPOL, KEY, as_polars=True)
 
 
-# --------------------------------------------------------------------------- #
-# HTTP layer
-# --------------------------------------------------------------------------- #
-class FakeResponse:
-    """A minimal stand-in for :class:`requests.Response`."""
-
-    def __init__(
-        self,
-        status: int,
-        text: str | bytes = "",
-        headers: dict[str, str] | None = None,
-    ) -> None:
-        """Set up the fake."""
-        self.status_code = status
-        self.content = text if isinstance(text, bytes) else text.encode("utf-8")
-        self.text = self.content.decode("utf-8", errors="replace")
-        self.reason = "Reason"
-        self.headers: dict[str, str] = headers or {}
-        self.closed = False
-
-    def iter_content(self, chunk_size: int = 1) -> Iterator[bytes]:
-        """Yield the body in chunks."""
-        body = io.BytesIO(self.content)
-        while chunk := body.read(min(chunk_size, 16)):
-            yield chunk
-
-    def close(self) -> None:
-        """Mark the answer closed."""
-        self.closed = True
-
-
-class FakeSession:
-    """Answers GETs and HEADs from a queue of responses and records the calls."""
-
-    def __init__(self, *responses: FakeResponse) -> None:
-        """Set up the fake."""
-        self.responses = list(responses)
-        self.calls: list[dict[str, Any]] = []
-        self.headers: dict[str, str] = {}
-
-    def get(self, url: str, **kwargs: Any) -> FakeResponse:
-        """Return the next queued response."""
-        self.calls.append({"method": "GET", "url": url, **kwargs})
-        return self.responses.pop(0)
-
-    def head(self, url: str, **kwargs: Any) -> FakeResponse:
-        """Return the next queued response."""
-        self.calls.append({"method": "HEAD", "url": url, **kwargs})
-        return self.responses.pop(0)
-
-
-def _session_client(session: FakeSession, **kwargs: Any) -> BIS:
-    """Build a client on a fake session (the throttle's sleeps are recorded)."""
-    return BIS(session=cast("requests.Session", session), **kwargs)
-
-
 def test_request_headers_decoding_and_no_cache() -> None:
     """User-Agent, gzip and the Accept header are sent; nothing is cached."""
     body = "﻿STRUCTURE,X\n"
     session = FakeSession(FakeResponse(200, body), FakeResponse(200, "{}"))
     bis = _session_client(session)
     params = [("startPeriod", "2024")]
-    assert bis._request("data/X/all", params, accept=core._CSV) == body[1:]
+    assert bis._request("data/X/all", params, accept=client_module._CSV) == body[1:]
     call = session.calls[0]
     assert call["url"] == f"{BASE_URL}/data/X/all"
     assert call["params"] == params
     assert call["timeout"] == pytest.approx(60.0)
     assert call["headers"]["Accept-Encoding"] == "gzip"
-    assert call["headers"]["Accept"] == core._CSV
+    assert call["headers"]["Accept"] == client_module._CSV
     assert "pybis-client" in call["headers"]["User-Agent"]  # the session had none
     bis._request("dataflow/BIS/all/latest")
     assert (
@@ -719,8 +394,10 @@ def test_html_403_is_blocked() -> None:
     xml = FakeResponse(
         403, "<?xml version='1.0'?><Error><Text>Forbidden</Text></Error>"
     )
-    assert not core._is_blocked(cast("requests.Response", xml))
-    assert not core._is_blocked(cast("requests.Response", FakeResponse(200, "<x>")))
+    assert not client_module._is_blocked(cast("requests.Response", xml))
+    assert not client_module._is_blocked(
+        cast("requests.Response", FakeResponse(200, "<x>"))
+    )
 
 
 def test_server_errors_are_retried_but_429_is_not(sleeps: list[float]) -> None:
@@ -911,182 +588,3 @@ def test_update_csv_tidy_and_errors(client: BIS, tmp_path: Path) -> None:
     assert client.update_csv(empty, CBPOL, "M.ZZ").empty
     assert not empty.exists()
     assert client.update_csv(path, CBPOL, "M.ZZ", tidy=True).empty
-
-
-def test_lookback_start_without_dates(tmp_path: Path) -> None:
-    """A stored file without dates gives no start."""
-    path = tmp_path / "x.csv"
-    path.write_text("date,ref_area,value,unit\n,US,1,X\n", "utf-8")
-    assert core._lookback_start(path, 10, tidy=True) is None
-
-
-# --------------------------------------------------------------------------- #
-# Command line
-# --------------------------------------------------------------------------- #
-@pytest.fixture
-def cli(client: BIS, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Any:
-    """The CLI class, building the fake-backed client, run from ``tmp_path``."""
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(core, "BIS", lambda: client)
-    return core._Cli
-
-
-def test_cli_browsing(cli: Any) -> None:
-    """Dataflows, dimensions, codes, keys and availability."""
-    assert "Central bank policy rates" in fire.Fire(cli, command=["dataflows"])
-    assert "WS_XRU" in fire.Fire(cli, command=["dataflows", "--search", "exchange"])
-    assert "CL_BIS_GL_REF_AREA" in fire.Fire(cli, command=["dimensions", "WS_CBPOL"])
-    assert "United States" in fire.Fire(
-        cli, command=["codes", "WS_CBPOL", "ref_area", "--search", "united"]
-    )
-    assert "Quarterly" not in fire.Fire(cli, command=["codes", "WS_CBPOL", "freq"])
-    assert "Quarterly" in fire.Fire(
-        cli, command=["codes", "WS_CBPOL", "freq", "--all-codes"]
-    )
-    key = fire.Fire(
-        cli, command=["build-key", "WS_CBPOL", "--dims", "freq=M;ref_area=US+GB"]
-    )
-    assert key == KEY
-    text = fire.Fire(cli, command=["availability", "WS_CBPOL"])
-    assert "flow          BIS,WS_CBPOL" in text
-    assert "FREQ          2 codes: D M" in text
-    assert text.splitlines()[2].endswith(" ...")  # 49 areas, cut to 12
-    keyed = fire.Fire(cli, command=["availability", "WS_CBPOL", KEY])
-    assert "series        2" in keyed
-    by_dims = fire.Fire(cli, command=["availability", "WS_CBPOL", "--dims", "freq=M"])
-    assert "REF_AREA      2 codes: GB US" in by_dims
-
-
-def test_cli_availability_text_without_values() -> None:
-    """A missing series count prints as a dash."""
-    text = core._availability_text(core.Availability("A,B", None, {}))
-    assert text.splitlines()[1] == "series        -"
-
-
-def test_cli_last_updated_and_bulk(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """last-updated prints UTC or 'unknown'; bulk writes into outputs/."""
-    monkeypatch.chdir(tmp_path)
-    session = FakeSession(
-        FakeResponse(200, headers={"Last-Modified": "Wed, 02 Dec 2026 09:48:42 GMT"}),
-        FakeResponse(200),
-        FakeResponse(200, _ZIP),
-        FakeResponse(200, _ZIP),
-    )
-    monkeypatch.setattr(core, "BIS", lambda: _session_client(session))
-    assert (
-        fire.Fire(core._Cli, command=["last-updated", "WS_CBPOL"])
-        == "2026-12-02T09:48:42+00:00"
-    )
-    assert fire.Fire(core._Cli, command=["last-updated", "WS_CBPOL"]) == "unknown"
-    status = fire.Fire(core._Cli, command=["bulk", "WS_CBPOL", "--fmt", "csv_col"])
-    assert status == f"Wrote 64 bytes -> {Path('outputs') / 'WS_CBPOL_csv_col.zip'}"
-    status = fire.Fire(core._Cli, command=["bulk", "WS_CBPOL", "--out", "p.zip"])
-    assert status.endswith(str(Path("outputs") / "p.zip"))
-
-
-def test_cli_data(cli: Any, tmp_path: Path, fake: FakeBis) -> None:
-    """Data in each shape, printed or written."""
-    text = fire.Fire(cli, command=["data", CBPOL, KEY, "--start", "2026-07"])
-    assert "obs_value" in text
-    assert "ref_area_label" not in text  # only the main columns are printed
-    assert fake.data_calls()[-1][1]["startPeriod"] == "2026-07"
-    assert "Per cent per year" in fire.Fire(cli, command=["data", CBPOL, KEY, "--tidy"])
-    assert "M.US" in fire.Fire(cli, command=["data", CBPOL, KEY, "--wide"])
-    fire.Fire(
-        cli,
-        command=["data", "WS_CBPOL", "--dims", "freq=M;ref_area=US+GB",
-                 "--last-n", "1", "--no-labels"],
-    )  # fmt: skip
-    assert fake.data_calls()[-1] == (f"data/{CBPOL}/{KEY}", {"lastNObservations": "1"})
-    assert fake.calls[-1][2] == core._CSV
-    status = fire.Fire(cli, command=["data", CBPOL, KEY, "--out", "policy.csv"])
-    assert status.endswith(f"-> {Path('outputs') / 'policy.csv'}")
-    assert len(pd.read_csv(tmp_path / "outputs" / "policy.csv")) == 10
-    assert fire.Fire(cli, command=["data", CBPOL, "M.ZZ"]) == "No observations."
-
-
-def test_cli_update_csv(cli: Any, fake: FakeBis) -> None:
-    """update-csv creates, then reports nothing new."""
-    command = ["update-csv", "policy.csv", CBPOL, KEY, "--start", "2026-07", "--tidy"]
-    assert fire.Fire(cli, command=command) == (
-        f"Wrote 10 new/revised rows -> {Path('outputs') / 'policy.csv'}"
-    )
-    again = ["update-csv", "policy.csv", CBPOL, KEY, "--lookback-days", "31", "--tidy"]
-    assert fire.Fire(cli, command=again).startswith("Wrote 0 new/revised rows")
-    assert fake.data_calls()[-1][1] == {"startPeriod": "2026-10-01"}
-
-
-def test_dims_parsing() -> None:
-    """The --dims argument."""
-    assert core._dims(None) is None
-    assert core._dims("REF_AREA=US+GB; freq = M;;") == {
-        "REF_AREA": "US+GB",
-        "freq": "M",
-    }
-    with pytest.raises(ValueError, match="DIMENSION=CODE pairs"):
-        core._dims("REF_AREA")
-
-
-def test_main_turns_errors_into_exit_code(
-    cli: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """An expected error prints one line and exits 1."""
-    monkeypatch.setattr(
-        sys, "argv", ["pybis-client", "data", CBPOL, KEY, "--start", "June"]
-    )
-    with pytest.raises(SystemExit) as excinfo:
-        core.main()
-    assert excinfo.value.code == 1
-    assert "Error: start='June' is not a period" in capsys.readouterr().err
-
-
-def test_main_runs_and_logs_to_file(
-    cli: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """The log file collects the fetch summary."""
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        ["x", "data", CBPOL, KEY, "--log-file", "run.log", "--log-level", "info"],
-    )
-    core.main()
-    log = (tmp_path / "outputs" / "run.log").read_text("utf-8")
-    assert f"WS_CBPOL/{KEY}: fetched 10 rows" in log
-
-
-def test_main_columns() -> None:
-    """The printed columns of the long shape."""
-    frame = pd.DataFrame(
-        columns=["key", "ref_area", "time_period", "date", "obs_value", "unit_mult"]
-    )
-    assert core._main_columns(frame) == ["key", "time_period", "obs_value", "unit_mult"]
-
-
-# --------------------------------------------------------------------------- #
-# Packaging
-# --------------------------------------------------------------------------- #
-def test_version_matches_citation() -> None:
-    """The version in pyproject.toml, CITATION.cff and the README agree."""
-    root = Path(__file__).resolve().parents[1]
-    pyproject = (root / "pyproject.toml").read_text("utf-8")
-    citation = (root / "CITATION.cff").read_text("utf-8")
-    readme = (root / "README.md").read_text("utf-8")
-    version = pyproject.split('version = "', 1)[1].split('"', 1)[0]
-    assert f'version: "{version}"' in citation
-    assert f"(v{version})" in readme
-
-
-# --------------------------------------------------------------------------- #
-# Live smoke test (opt in with -m live)
-# --------------------------------------------------------------------------- #
-@pytest.mark.live
-def test_live_policy_rate() -> None:
-    """Live: the last three monthly US policy rates (1 request)."""
-    frame = BIS().data(CBPOL, "M.US", last_n=3, tidy=True)
-    assert len(frame) == 3
-    assert frame["ref_area"].tolist() == ["US"] * 3
-    assert frame["date"].is_monotonic_increasing
-    assert set(frame["unit"]) == {"Per cent per year"}
-    assert frame["value"].notna().all()
