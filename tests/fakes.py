@@ -118,7 +118,7 @@ class FakeResponse:
 
 
 class FakeSession:
-    """Answers GETs and HEADs from a queue of responses and records the calls."""
+    """Answers requests from a queue of responses and records the calls."""
 
     def __init__(self, *responses: FakeResponse) -> None:
         """Set up the fake."""
@@ -131,9 +131,9 @@ class FakeSession:
         self.calls.append({"method": "GET", "url": url, **kwargs})
         return self.responses.pop(0)
 
-    def head(self, url: str, **kwargs: Any) -> FakeResponse:
-        """Return the next queued response."""
-        self.calls.append({"method": "HEAD", "url": url, **kwargs})
+    def request(self, method: str, url: str, **kwargs: Any) -> FakeResponse:
+        """Return the next queued response (wrapkit sends a HEAD this way)."""
+        self.calls.append({"method": method, "url": url, **kwargs})
         return self.responses.pop(0)
 
 

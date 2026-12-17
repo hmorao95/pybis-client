@@ -9,6 +9,27 @@ and this project adheres to [Semantic Versioning](https://semver.org).
 
 ### Changed
 
+- `BIS` is built on wrapkit's `BaseClient` (`wrapkit.client`), which now
+  provides the session handling, the User-Agent, the timeout, the retries and
+  the API's throttle; the bulk host keeps its own throttle, passed per
+  request. The BIS's error handling is the `_check` hook (an HTML 403 is
+  `BlockedError`, a 404 is read by each caller as before). No cache folder is
+  passed, so nothing is stored on disk. The constructor, methods, return
+  values, exceptions and their messages, the limits, `repr` and the CLI are
+  unchanged. Small differences:
+  - `BIS` can be used as a context manager and has `close()`, which closes a
+    session the client created; `session` is now a read-only property, and
+    the client gains `base_url`, `user_agent` and `retries` attributes;
+  - a caller's session that still has requests' stock User-Agent
+    (`python-requests/...`) now sends the client's instead; a session with
+    its own User-Agent keeps it, as before;
+  - the User-Agent names the installed version (`pybis-client/0.1.0`, was
+    `pybis-client/0.1`);
+  - the HEAD request of `last_updated` is retried after a 5xx answer or a
+    dropped connection, like every other request (it was sent once);
+  - a bulk download is logged at DEBUG as `GET <file>` before it is sent;
+  - a connection error is re-raised as the same `requests` exception type,
+    without the original chained to it.
 - Require wrapkit 0.7 (`wrapkit>=0.7,<0.8`).
 - Require wrapkit 0.6 (`wrapkit>=0.6,<0.7`), whose `write_frame`
   refuses Excel output to a `.xls` name instead of writing an `.xlsx`

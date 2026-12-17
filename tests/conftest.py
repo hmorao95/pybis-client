@@ -2,12 +2,10 @@
 
 from __future__ import annotations
 
-import logging
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from wrapkit import http
+from wrapkit.testing import cli_logger_fixture
 
 from pybis import BIS
 from pybis import cli as cli_module
@@ -15,45 +13,34 @@ from pybis import client as client_module
 from tests.fakes import FakeBis
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from pathlib import Path
+
+# wrapkit's fixtures: fresh throttles, recorded sleeps, CLI logger reset.
+pytest_plugins = ["wrapkit.testing"]
 
 
 @pytest.fixture(autouse=True)
-def sleeps(
-    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
-) -> list[float]:
+def sleeps(wrapkit_fresh_throttles: None, wrapkit_sleeps: list[float]) -> list[float]:
     """
     Record wrapkit's sleeps instead of sleeping, on a fresh request budget.
 
     Every client shares one throttle state per key, so the state is cleared
-    for each test; the throttle then spaces requests by recorded sleeps, and
-    the suite runs no slower. Tests marked ``live`` really sleep, so they keep
-    to the BIS limit.
+    for each test; the throttle then spaces requests by recorded sleeps (the
+    clock moves only by them), and the suite runs no slower. Tests marked
+    ``live`` really sleep, so they keep to the BIS limit.
 
     Args:
-        request (pytest.FixtureRequest): The test, to spot the ``live`` mark.
-        monkeypatch (pytest.MonkeyPatch): Patches ``time.sleep`` in wrapkit.
+        wrapkit_fresh_throttles (None): Clears the shared throttle state.
+        wrapkit_sleeps (list[float]): The recorded sleeps.
 
     Returns:
         list[float]: The sleeps requested, in seconds.
     """
-    slept: list[float] = []
-    if request.node.get_closest_marker("live") is None:
-        http._SHARED.clear()
-        monkeypatch.setattr("wrapkit.http.time.sleep", slept.append)
-    return slept
+    return wrapkit_sleeps
 
 
-@pytest.fixture(autouse=True)
-def _close_cli_log_handlers() -> Iterator[None]:
-    """Remove the handlers a CLI run attached, so no log file stays open."""
-    yield
-    logger = logging.getLogger("pybis")
-    for handler in list(logger.handlers):
-        if getattr(handler, cli_module._CLI_HANDLER_FLAG, False):
-            logger.removeHandler(handler)
-            handler.close()
-    logger.setLevel(logging.NOTSET)
+# Remove the handlers a CLI run attached, so no log file stays open.
+_close_cli_log_handlers = cli_logger_fixture("pybis", cli_module._CLI_HANDLER_FLAG)
 
 
 @pytest.fixture
