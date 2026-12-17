@@ -19,6 +19,8 @@ import pandas as pd
 import polars as pl
 import pytest
 import requests
+from wrapkit.testing import FakeResponse as WrapkitResponse
+from wrapkit.testing import FakeSession as WrapkitSession
 
 from pybis import (
     BASE_URL,
@@ -346,6 +348,66 @@ def test_default_session() -> None:
     bis = BIS()
     assert "pybis-client" in str(bis.session.headers["User-Agent"])
     assert repr(bis) == "BIS(timeout=60.0)"
+    assert repr(BIS(timeout=5)) == "BIS(timeout=5)"
+
+
+def test_callers_session_keeps_its_user_agent() -> None:
+    """A caller's own User-Agent is kept; requests' stock one is replaced."""
+    custom = WrapkitSession(WrapkitResponse(text="a"))
+    custom.headers["User-Agent"] = "custom/1.0"
+    BIS(session=custom)._request("dataflow/BIS/all/latest")
+    assert "User-Agent" not in custom.calls[0][2]["headers"]
+    stock = WrapkitSession(WrapkitResponse(text="b"))
+    BIS(session=stock)._request("dataflow/BIS/all/latest")
+    assert "pybis-client" in stock.calls[0][2]["headers"]["User-Agent"]
+
+
+def test_close_and_context_manager(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The client closes a session it made, never a caller's."""
+    closed: list[bool] = []
+    with BIS() as bis:
+        monkeypatch.setattr(bis.session, "close", lambda: closed.append(True))
+    assert closed
+    theirs = WrapkitSession()
+    with BIS(session=theirs):
+        pass
+    assert not theirs.closed
+
+
+def test_request_lines_are_logged(caplog: pytest.LogCaptureFixture) -> None:
+    """GET lines carry the path and query; a HEAD line names the bulk file."""
+    session = FakeSession(
+        FakeResponse(200, "a"),
+        FakeResponse(200, headers={"Last-Modified": "Wed, 02 Dec 2026 09:48:42 GMT"}),
+    )
+    bis = _session_client(session)
+    with caplog.at_level(logging.DEBUG, logger="pybis"):
+        bis._request("data/X/all", [("startPeriod", "2024")])
+        bis.last_updated("WS_CBPOL")
+    messages = [r.getMessage() for r in caplog.records]
+    assert "GET data/X/all startPeriod=2024" in messages
+    assert "HEAD WS_CBPOL_csv_col.zip" in messages
+
+
+def test_head_waits_on_bulk_throttle_and_is_retried(sleeps: list[float]) -> None:
+    """A HEAD goes to the bulk host's budget and is retried after a 503."""
+    session = FakeSession(
+        FakeResponse(503, "busy"),
+        FakeResponse(200, headers={"Last-Modified": "Wed, 02 Dec 2026 09:48:42 GMT"}),
+    )
+    bis = _session_client(session)
+    assert bis.last_updated("WS_CBPOL") == pd.Timestamp("2026-12-02T09:48:42Z")
+    assert [c["method"] for c in session.calls] == ["HEAD", "HEAD"]
+    assert sleeps  # the retry waited
+    assert bis._throttle_for(f"{BULK_URL}/x.zip") is bis._throttle  # API default
+    assert bis._bulk_throttle is not bis._throttle
+
+
+def test_transport_error_is_raised_as_its_type() -> None:
+    """A dropped connection, once retries are spent, keeps its requests type."""
+    session = WrapkitSession(requests.ConnectionError("down"))
+    with pytest.raises(requests.ConnectionError, match="down"):
+        BIS(session=session, max_retries=0)._request("data/X/Y")
 
 
 def test_no_data_is_empty() -> None:
@@ -485,7 +547,7 @@ def test_bulk_to_memory() -> None:
     body = _session_client(session).bulk("WS_CBPOL", "csv_col")
     assert body == _ZIP
     assert session.calls[0]["url"] == f"{BULK_URL}/WS_CBPOL_csv_col.zip"
-    assert session.calls[0]["stream"] is False
+    assert not session.calls[0].get("stream")
 
 
 def test_bulk_to_path(tmp_path: Path) -> None:

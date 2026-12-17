@@ -55,23 +55,17 @@ import numbers  # Accepts numpy integers where ints are.
 import re  # Validates keys, flows and period labels.
 from collections.abc import Mapping  # Keys and code lists.
 from pathlib import Path  # Cross-platform paths for the outputs.
-from typing import TYPE_CHECKING, Any, Literal, overload
+from typing import TYPE_CHECKING, Any, Literal, overload, override
 
 import pandas as pd  # The tabular data type returned throughout.
-import requests  # HTTP client for the BIS web services.
 
-# Shared plumbing of the wrappers (logging, retries, frames, CLI).
+# Shared plumbing of the wrappers (client base, retries, frames, CLI).
+from wrapkit.client import BaseClient
 from wrapkit.frames import as_polars as _to_polars
-from wrapkit.http import (
-    RateLimit,
-    RetryPolicy,
-    Throttle,
-    get_with_retries,
-    user_agent,
-)
+from wrapkit.http import RateLimit, RetryPolicy, Throttle
 from wrapkit.incremental import read_existing, select_new
 from wrapkit.io import write_frame
-from wrapkit.log import loggable, package_logger
+from wrapkit.log import package_logger
 
 from pybis.exceptions import BISError, BlockedError
 from pybis.frames import _to_tidy, _to_wide, _typed
@@ -102,6 +96,7 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
     import polars as pl
+    import requests  # HTTP client for the BIS web services.
     from wrapkit.io import FrameFormat
 
     from pybis.keys import KeySpec
@@ -160,10 +155,13 @@ _STRUCTURE_JSON = "application/vnd.sdmx.structure+json"
 _CSV = "application/vnd.sdmx.data+csv;version=2.0.0"
 _CSV_LABELS = f"{_CSV};labels=name"
 
-# User-Agent naming this project.
-_USER_AGENT = user_agent(
-    "pybis-client", "0.1", "https://github.com/hmorao95/pybis-client"
-)
+# Retries: a 429 would mean the BIS wants fewer requests (its terms let it
+# limit an IP address), and retrying would not help, so only server errors
+# (and dropped connections) are retried.
+_RETRY_POLICY = RetryPolicy(max_retries=2, statuses=frozenset({500, 502, 503, 504}))
+
+# Headers of every request; the base class adds the User-Agent.
+_GZIP = {"Accept-Encoding": "gzip"}
 
 
 # The message of an SDMX-ML error answer.
@@ -225,6 +223,40 @@ def _is_blocked(resp: requests.Response) -> bool:
     return head.startswith("<") and not head.startswith("<?xml")
 
 
+def _blocked_message(name: str) -> str:
+    """
+    Describe a request a host refused with an HTML page.
+
+    Args:
+        name (str): What was asked for.
+
+    Returns:
+        str: The message, with advice.
+    """
+    return (
+        f"The BIS refused {name} (HTTP 403, an HTML page). The host may "
+        "be challenging automated clients, or limiting this IP address "
+        "(the BIS's terms allow it); wait before trying again."
+    )
+
+
+def _error_message(resp: requests.Response, name: str) -> str:
+    """
+    Describe an HTTP error answer in one short line.
+
+    Args:
+        resp (requests.Response): The answer (status 400 or more).
+        name (str): What was asked for.
+
+    Returns:
+        str: The message, with advice for a 429.
+    """
+    msg = f"BIS API error (HTTP {resp.status_code}) for {name}: {_error_text(resp)}"
+    if resp.status_code == 429:  # ruff: ignore[magic-value-comparison] - HTTP 429
+        msg += ". The BIS asks for fewer requests; wait before trying again."
+    return msg
+
+
 def _bulk_flow(flow: str, fmt: str) -> tuple[str, str]:
     """
     Check a bulk-file request and return the dataflow id and file name.
@@ -276,7 +308,7 @@ def _stream_zip(resp: requests.Response, partial: Path, name: str) -> int:
 # --------------------------------------------------------------------------- #
 # Client
 # --------------------------------------------------------------------------- #
-class BIS:
+class BIS(BaseClient):
     """
     Client for the BIS statistics API and the Data Portal's bulk files.
 
@@ -284,7 +316,8 @@ class BIS:
     series keys, pulls data into typed DataFrames and downloads bulk files.
     Network access and retries are handled internally; every call goes to the
     service and no answer is stored on disk unless you ask for a file. No API
-    key is needed.
+    key is needed. Use it as a context manager, or call :meth:`close`, to
+    close a session the client created.
 
     The BIS publishes no request rate, so the client sends at most one
     request a second to each host (:data:`BIS_LIMIT`): the API
@@ -304,6 +337,22 @@ class BIS:
         session (requests.Session | None): Optional pre-configured session.
     """
 
+    distribution = _DIST
+    project_url = "https://github.com/hmorao95/pybis-client"
+    default_base_url = BASE_URL
+    default_timeout = 60.0
+    rate_limit = BIS_LIMIT
+    # The API's budget; the bulk host has its own throttle (_bulk_throttle).
+    throttle_key = _API_HOST
+    retry_policy = _RETRY_POLICY
+    logger = _log
+    error_class = BISError
+    # Bodies are decoded here (UTF-8, without a byte-order mark).
+    response_encoding = None
+    # A caller's session keeps its own User-Agent, as it always has; the
+    # client's is sent only when the session has requests' stock one.
+    force_user_agent = False
+
     def __init__(
         self,
         timeout: float = 60.0,
@@ -322,20 +371,18 @@ class BIS:
             max_retries (int): Retries for 5xx answers and transport errors.
             session (requests.Session | None): Optional pre-built HTTP session.
         """
-        self.timeout = timeout
-        # A 429 would mean the BIS wants fewer requests (its terms let it
-        # limit an IP address): retrying would not help, so only server
-        # errors are retried.
-        self._policy = RetryPolicy(
-            max_retries=max_retries, statuses=frozenset({500, 502, 503, 504})
+        # BaseClient owns the session (closed by close() and ``with`` when it
+        # created it), the User-Agent, the timeout, the retries and the API's
+        # throttle. It is given no cache folder: nothing is stored on disk.
+        super().__init__(
+            timeout=timeout,
+            requests_per_second=requests_per_second,
+            max_retries=max_retries,
+            session=session,
         )
         if session is None:
-            session = requests.Session()
-            session.headers["User-Agent"] = _USER_AGENT
-        self.session = session
-        self._throttle = Throttle(
-            requests_per_second, _log, limit=BIS_LIMIT, key=_API_HOST
-        )
+            # The client's own session carries the User-Agent itself.
+            self.session.headers["User-Agent"] = self.user_agent
         self._bulk_throttle = Throttle(
             requests_per_second, _log, limit=BIS_LIMIT, key=_BULK_HOST
         )
@@ -346,35 +393,55 @@ class BIS:
         self._structures: dict[tuple[str, str, str | None], _Structure] = {}
         self._with_data: dict[tuple[str, str, str | None], Availability | None] = {}
 
-    def __repr__(self) -> str:
-        """
-        Describe the client.
-
-        Returns:
-            str: ``BIS(timeout=...)``.
-        """
-        return f"BIS(timeout={self.timeout!r})"
-
     # ------------------------------------------------------------------ #
     # HTTP
     # ------------------------------------------------------------------ #
-    def _headers(self, accept: str | None = None) -> dict[str, str]:
+    @override
+    def _announce(
+        self,
+        method: str,
+        label: str,
+        pairs: list[tuple[str, Any]],
+        body: object = None,
+    ) -> None:
         """
-        Return the headers of one request.
+        Log a request at DEBUG: ``HEAD <file>``, else the method, path and query.
 
         Args:
-            accept (str | None): The Accept header, if any.
-
-        Returns:
-            dict[str, str]: gzip, the Accept header and, when the session has
-            none, the package User-Agent.
+            method (str): The HTTP method.
+            label (str): The path below the base URL, or the bulk file's name.
+            pairs (list[tuple[str, Any]]): The query parameters (the API has
+                no key, so none is secret).
+            body (object): Always ``None``: every request is a GET or a HEAD.
         """
-        headers = {"Accept-Encoding": "gzip"}
-        if accept:
-            headers["Accept"] = accept
-        if "User-Agent" not in self.session.headers:
-            headers["User-Agent"] = _USER_AGENT
-        return headers
+        if method == "HEAD":
+            self.logger.debug("HEAD %s", label)
+            return
+        super()._announce(method, label, pairs, body)
+
+    @override
+    def _check(self, resp: requests.Response, label: str) -> None:
+        """
+        Turn an error answer into an exception, except a 404.
+
+        A 404 is left to the caller, which knows what it means there: no
+        data for a query (an empty answer with ``missing_ok``), an unknown
+        dataflow, or a bulk file the Data Portal does not offer. The body of
+        a streamed answer is read only for a 403.
+
+        Args:
+            resp (requests.Response): The answer.
+            label (str): What was asked for, for the message.
+
+        Raises:
+            BlockedError: If the host refused the request with an HTML page.
+            BISError: If the answer is another HTTP error.
+        """
+        if _is_blocked(resp):
+            raise BlockedError(_blocked_message(label))
+        if resp.status_code < 400 or resp.status_code == 404:  # ruff: ignore[magic-value-comparison] - HTTP error statuses
+            return
+        raise BISError(_error_message(resp, label))
 
     def _request(
         self,
@@ -400,64 +467,27 @@ class BIS:
                 matched (a 404 "No data for data query"), instead of raising.
 
         An error answer raises :class:`BlockedError` (an HTML 403) or
-        :class:`BISError` (see :meth:`_raise_for`).
+        :class:`BISError` (see :meth:`_check`).
 
         Returns:
             str: The body.
-        """
-        url = f"{BASE_URL}/{path}"
-        _log.debug("GET %s %s", path, loggable(params, ()))
-        resp = get_with_retries(
-            self.session,
-            url,
-            policy=self._policy,
-            throttle=self._throttle,
-            logger=_log,
-            label=path,
-            params=list(params),
-            headers=self._headers(accept),
-            timeout=self.timeout,
-        )
-        if self._raise_for(resp, path, missing_ok=missing_ok):
-            return ""
-        return resp.content.decode("utf-8-sig", errors="replace")
-
-    @staticmethod
-    def _raise_for(resp: requests.Response, name: str, *, missing_ok: bool) -> bool:
-        """
-        Turn an error answer into an exception.
-
-        Args:
-            resp (requests.Response): The answer.
-            name (str): What was asked for, for the message.
-            missing_ok (bool): Let a 404 "No data" pass.
-
-        Returns:
-            bool: True when the answer is a 404 "No data" let pass (the query
-            matched nothing); False for a successful answer.
 
         Raises:
-            BlockedError: If the host refused the request with an HTML page.
-            BISError: If the answer is another HTTP error.
+            BISError: If the answer is a 404 other than "No data" let pass.
         """
-        if _is_blocked(resp):
-            msg = (
-                f"The BIS refused {name} (HTTP 403, an HTML page). The host may "
-                "be challenging automated clients, or limiting this IP address "
-                "(the BIS's terms allow it); wait before trying again."
-            )
-            raise BlockedError(msg)
-        if resp.status_code < 400:  # ruff: ignore[magic-value-comparison] - HTTP error statuses
-            return False
-        detail = _error_text(resp)
-        not_found = resp.status_code == 404  # ruff: ignore[magic-value-comparison] - HTTP 404
-        if missing_ok and not_found and detail.startswith(_NO_DATA):
-            _log.debug("No data for %s", name)
-            return True
-        msg = f"BIS API error (HTTP {resp.status_code}) for {name}: {detail}"
-        if resp.status_code == 429:  # ruff: ignore[magic-value-comparison] - HTTP 429
-            msg += ". The BIS asks for fewer requests; wait before trying again."
-        raise BISError(msg)
+        resp = self._send(
+            "GET",
+            path,
+            params=list(params),
+            headers={**_GZIP, "Accept": accept},
+            label=path,
+        )
+        if resp.status_code == 404:  # ruff: ignore[magic-value-comparison] - HTTP 404
+            if missing_ok and _error_text(resp).startswith(_NO_DATA):
+                _log.debug("No data for %s", path)
+                return ""
+            raise BISError(_error_message(resp, path))
+        return resp.content.decode("utf-8-sig", errors="replace")
 
     def _bulk_get(self, name: str, *, stream: bool = False) -> requests.Response:
         """
@@ -476,16 +506,13 @@ class BIS:
             BISError: If the file does not exist or the host answers with
                 another error.
         """
-        resp = get_with_retries(
-            self.session,
+        resp = self._send(
+            "GET",
             f"{BULK_URL}/{name}",
-            policy=self._policy,
-            throttle=self._bulk_throttle,
-            logger=_log,
+            headers=_GZIP,
             label=name,
-            headers=self._headers(),
-            timeout=self.timeout,
             stream=stream,
+            throttle=self._bulk_throttle,
         )
         if resp.status_code == 404:  # ruff: ignore[magic-value-comparison] - HTTP 404
             resp.close()
@@ -495,15 +522,14 @@ class BIS:
                 "for all. See https://data.bis.org/bulkdownload."
             )
             raise BISError(msg)
-        self._raise_for(resp, name, missing_ok=False)
         return resp
 
     def _bulk_head(self, name: str) -> requests.Response:
         """
         Ask for the headers of one bulk file (HEAD, nothing downloaded).
 
-        Waits its turn under :data:`BIS_LIMIT` (key ``data.bis.org``). A HEAD
-        request is not retried.
+        Waits its turn under :data:`BIS_LIMIT` (key ``data.bis.org``), and is
+        retried like any other request.
 
         Args:
             name (str): The file name.
@@ -515,18 +541,16 @@ class BIS:
             BISError: If the file does not exist or the host answers with an
                 error.
         """
-        self._bulk_throttle.wait()
-        _log.debug("HEAD %s", name)
-        resp = self.session.head(
+        resp = self._send(
+            "HEAD",
             f"{BULK_URL}/{name}",
-            headers=self._headers(),
-            timeout=self.timeout,
-            allow_redirects=True,
+            headers=_GZIP,
+            label=name,
+            throttle=self._bulk_throttle,
         )
         if resp.status_code == 404:  # ruff: ignore[magic-value-comparison] - HTTP 404
             msg = f"The BIS Data Portal has no bulk file {name} (HTTP 404)."
             raise BISError(msg)
-        self._raise_for(resp, name, missing_ok=False)
         return resp
 
     # ------------------------------------------------------------------ #

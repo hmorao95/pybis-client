@@ -20,8 +20,12 @@ Layout:
 
 - `src/pybis/`: the package.
   - `__init__.py` re-exports the public names and defines `__version__`.
-  - `client.py`: the `BIS` client, the limit and the HTTP helpers; the only
-    module that makes HTTP requests.
+  - `client.py`: the `BIS` client, a subclass of wrapkit's `BaseClient`
+    (which brings the session, `close` and `with`, the User-Agent, the
+    timeout, the retries and the API's throttle), with the BIS's own parts
+    declared as settings and hooks (`_check`, `_announce`), the bulk host's
+    throttle, the limit and the HTTP helpers; the only module that makes
+    HTTP requests.
   - `exceptions.py`: `BISError`, `BlockedError` (and wrapkit's
     `RateLimitError`, re-exported).
   - `keys.py`: dataflow references, `KeySpec` and `build_key`.
@@ -44,8 +48,9 @@ Layout:
 - `outputs/`: default destination for CLI extracts (contents gitignored).
 
 Shared plumbing comes from [`wrapkit`](https://github.com/hmorao95/wrapkit),
-a PyPI dependency (`wrapkit>=0.7,<0.8`): the package logger and CLI log
-handlers; retries, the throttle and the User-Agent; the tidy frame and
+a PyPI dependency (`wrapkit>=0.7,<0.8`): the client base class
+(`wrapkit.client.BaseClient`); the package logger and CLI log handlers;
+retries, the throttle and the User-Agent; the tidy frame and
 polars conversion; the incremental helpers; the file writer, the Fire
 helpers and the `main()` runner. Fix shared bugs there, release it to PyPI, then
 bump the requirement here.
@@ -189,10 +194,19 @@ RESTful 2.1.0 specification.
 - **Exceptions**: assign the message to a `msg` variable, then `raise` (ruff
   `EM`). Service errors are `BISError` (a `RuntimeError`).
 - **HTTP**: every API request goes through `BIS._request`; every bulk-host
-  request through `BIS._bulk_get` or `BIS._bulk_head`. They handle the
-  throttles, retries, headers, decoding, "no data" (`missing_ok`), blocks and
-  error messages. Tests mock `_request` (or put a fake session underneath);
-  never hit the network in the default test run.
+  request through `BIS._bulk_get` or `BIS._bulk_head`. All three call
+  `BaseClient._send` (the bulk ones with `throttle=self._bulk_throttle`), which
+  waits on the throttle, retries (`_RETRY_POLICY`: 5xx and dropped connections,
+  never 429, HEAD included) and runs `BIS._check`: an HTML 403 is
+  `BlockedError`, any other error but a 404 is `BISError`. Each caller reads
+  its own 404: "no data" (`missing_ok`), an unknown dataflow, a missing bulk
+  file. `_request` decodes the body itself (UTF-8, no byte-order mark;
+  `response_encoding = None`). The base class adds the User-Agent only when
+  the session has none or requests' stock one (`force_user_agent = False`), so
+  a caller's session keeps its own; the client's own session carries it.
+  `_announce` logs `HEAD <file>` for a HEAD. No `cache_dir` is passed, so
+  `BaseClient`'s cache stays off. Tests mock `_request` (or put a fake
+  session underneath); never hit the network in the default test run.
 - **No caching**: never store API answers on disk; do not add a response
   cache. The only memos are in-memory, per client: the dataflow list, the
   structures and the codes with data. Bulk files go to memory or to the
@@ -206,9 +220,12 @@ RESTful 2.1.0 specification.
   routes paths to fixtures and treats unknown data paths as "no data"; it
   ignores `startPeriod`, so assert on the parameters sent) by monkeypatching
   `BIS._request` (the `client` fixture), or pass a `FakeSession` (which
-  answers `get` and `head`).
-- `tests/conftest.py` records wrapkit's sleeps and clears the shared throttle
-  state, so the spacing costs nothing in tests.
+  answers `get`, and `request` for the HEAD).
+- `tests/conftest.py` loads `wrapkit.testing` (`pytest_plugins`); its autouse
+  `sleeps` fixture turns on `wrapkit_sleeps` (sleeps recorded, not slept; the
+  clock moves only by them) and `wrapkit_fresh_throttles` (fresh throttle
+  state), so the spacing costs nothing in tests; `cli_logger_fixture` undoes
+  any CLI logging setup after each test.
 - New fixtures: keep them small, credit the BIS and list them in
   `tests/fixtures/NOTICE.md`, saying whether they were trimmed or adapted.
 - CLI tests drive fire directly: `fire.Fire(cli._Cli, command=[...])`; they
