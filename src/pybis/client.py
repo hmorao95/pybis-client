@@ -55,6 +55,7 @@ import numbers  # Accepts numpy integers where ints are.
 import re  # Validates keys, flows and period labels.
 from collections.abc import Mapping  # Keys and code lists.
 from pathlib import Path  # Cross-platform paths for the outputs.
+from types import MappingProxyType  # The read-only table of host limits.
 from typing import TYPE_CHECKING, Any, Literal, overload, override
 
 import pandas as pd  # The tabular data type returned throughout.
@@ -62,7 +63,7 @@ import pandas as pd  # The tabular data type returned throughout.
 # Shared plumbing of the wrappers (client base, retries, frames, CLI).
 from wrapkit.client import BaseClient
 from wrapkit.frames import as_polars as _to_polars
-from wrapkit.http import RateLimit, RetryPolicy, Throttle
+from wrapkit.http import RateLimit, RetryPolicy
 from wrapkit.incremental import read_existing, select_new
 from wrapkit.io import write_frame
 from wrapkit.log import package_logger
@@ -342,8 +343,11 @@ class BIS(BaseClient):
     default_base_url = BASE_URL
     default_timeout = 60.0
     rate_limit = BIS_LIMIT
-    # The API's budget; the bulk host has its own throttle (_bulk_throttle).
+    # The API's budget; the bulk host has one of its own (``rate_limits``).
     throttle_key = _API_HOST
+    # Every request to the bulk host, chosen by its URL, waits on that host's
+    # budget (key ``data.bis.org``, derived from the entry's host).
+    rate_limits = MappingProxyType({f"https://{_BULK_HOST}/": BIS_LIMIT})
     retry_policy = _RETRY_POLICY
     logger = _log
     error_class = BISError
@@ -372,8 +376,9 @@ class BIS(BaseClient):
             session (requests.Session | None): Optional pre-built HTTP session.
         """
         # BaseClient owns the session (closed by close() and ``with`` when it
-        # created it), the User-Agent, the timeout, the retries and the API's
-        # throttle. It is given no cache folder: nothing is stored on disk.
+        # created it), the User-Agent, the timeout, the retries and the
+        # throttles of both hosts. It is given no cache folder: nothing is
+        # stored on disk.
         super().__init__(
             timeout=timeout,
             requests_per_second=requests_per_second,
@@ -383,9 +388,6 @@ class BIS(BaseClient):
         if session is None:
             # The client's own session carries the User-Agent itself.
             self.session.headers["User-Agent"] = self.user_agent
-        self._bulk_throttle = Throttle(
-            requests_per_second, _log, limit=BIS_LIMIT, key=_BULK_HOST
-        )
         # Per-client, in-memory memos of the dataflow list, structure
         # messages and codes with data (reference metadata); nothing is
         # written to disk.
@@ -512,7 +514,6 @@ class BIS(BaseClient):
             headers=_GZIP,
             label=name,
             stream=stream,
-            throttle=self._bulk_throttle,
         )
         if resp.status_code == 404:  # ruff: ignore[magic-value-comparison] - HTTP 404
             resp.close()
@@ -546,7 +547,6 @@ class BIS(BaseClient):
             f"{BULK_URL}/{name}",
             headers=_GZIP,
             label=name,
-            throttle=self._bulk_throttle,
         )
         if resp.status_code == 404:  # ruff: ignore[magic-value-comparison] - HTTP 404
             msg = f"The BIS Data Portal has no bulk file {name} (HTTP 404)."

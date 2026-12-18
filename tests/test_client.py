@@ -19,6 +19,7 @@ import pandas as pd
 import polars as pl
 import pytest
 import requests
+from wrapkit.http import Throttle
 from wrapkit.testing import FakeResponse as WrapkitResponse
 from wrapkit.testing import FakeSession as WrapkitSession
 
@@ -399,8 +400,22 @@ def test_head_waits_on_bulk_throttle_and_is_retried(sleeps: list[float]) -> None
     assert bis.last_updated("WS_CBPOL") == pd.Timestamp("2026-12-02T09:48:42Z")
     assert [c["method"] for c in session.calls] == ["HEAD", "HEAD"]
     assert sleeps  # the retry waited
-    assert bis._throttle_for(f"{BULK_URL}/x.zip") is bis._throttle  # API default
-    assert bis._bulk_throttle is not bis._throttle
+    bulk = bis._throttle_for(f"{BULK_URL}/x.zip")
+    assert bulk is not bis._throttle
+    assert bulk is bis._throttle_for(f"{BULK_URL}/y.zip")  # built once
+    assert bis._throttle_for("data/X/all") is bis._throttle
+
+
+def test_bulk_host_budget_keeps_its_key() -> None:
+    """The bulk host's budget is shared under ``data.bis.org``, as before."""
+    bis = BIS()
+    bulk = bis._throttle_for(f"{BULK_URL}/WS_CBPOL_csv_col.zip")
+    assert bulk._state is Throttle(key="data.bis.org")._state
+    assert bis._throttle._state is Throttle(key="stats.bis.org")._state
+    assert bulk.limit == BIS_LIMIT
+    assert bulk.within is None  # bulk requests do not count against the API
+    # Any URL on the host is the host's, whatever its path or case.
+    assert bis._throttle_for("https://Data.BIS.org/static/other") is bulk
 
 
 def test_transport_error_is_raised_as_its_type() -> None:
@@ -483,7 +498,8 @@ def test_rate_limit_default_and_ceiling() -> None:
     assert BIS()._throttle.interval == pytest.approx(1.0)
     slow = BIS(requests_per_second=0.5)
     assert slow._throttle.interval == pytest.approx(2.0)
-    assert slow._bulk_throttle.interval == pytest.approx(2.0)
+    assert slow._throttle_for(f"{BULK_URL}/x.zip").interval == pytest.approx(2.0)
+    assert BIS()._throttle_for(f"{BULK_URL}/x.zip").interval == pytest.approx(1.0)
     with pytest.raises(RateLimitError, match="exceeds the provider's limit"):
         BIS(requests_per_second=2.0)
 
@@ -517,6 +533,19 @@ def test_hosts_have_separate_budgets(sleeps: list[float]) -> None:
     bis._request("dataflow/BIS/all/latest")
     bis.last_updated("WS_CBPOL")
     assert not sleeps
+
+
+def test_bulk_host_budget_is_shared_by_clients(sleeps: list[float]) -> None:
+    """Two clients share the bulk host's budget: the second request waits."""
+    stamp = {"Last-Modified": "Wed, 02 Dec 2026 09:48:42 GMT"}
+    _session_client(FakeSession(FakeResponse(200, headers=stamp))).last_updated(
+        "WS_CBPOL"
+    )
+    assert not sleeps
+    _session_client(FakeSession(FakeResponse(200, headers=stamp))).last_updated(
+        "WS_CBPOL"
+    )
+    assert sleeps == [pytest.approx(1.0, abs=0.1)]
 
 
 # --------------------------------------------------------------------------- #
