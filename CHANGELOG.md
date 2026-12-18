@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org).
 
 ### Changed
 
+- Require wrapkit 0.8 (`wrapkit>=0.8,<0.9`).
 - `BIS` is built on wrapkit's `BaseClient` (`wrapkit.client`), which now
   provides the session handling, the User-Agent, the timeout, the retries and
   the API's throttle; the bulk host keeps its own throttle, passed per
