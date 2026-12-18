@@ -1,24 +1,24 @@
 """
-Fakes shared by the tests: an in-memory BIS service and a fake HTTP session.
+This module provides fakes shared by the tests: an in-memory BIS service and a fake HTTP session.
 
 The fake service answers with SDMX-JSON structure messages and SDMX-CSV
 answers trimmed from the live service (``tests/fixtures``, see its
 ``NOTICE.md``).
 """
 
-from __future__ import annotations
+from __future__ import annotations  # For postponed evaluation of annotations
 
-import io
-from pathlib import Path
-from typing import TYPE_CHECKING, Any, cast
+import io  # For the streamed body
+from pathlib import Path  # For the fixtures folder
+from typing import TYPE_CHECKING, Any, cast  # For type-only imports, Any and cast
 
-import requests
+import requests  # For the response and session types
 
-from pybis import BIS, BISError
-from pybis import client as client_module
+from pybis import BIS, BISError  # For the client and the service error
+from pybis import client as client_module  # For the client's media types
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator  # For the chunk iterator type
 
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -33,7 +33,7 @@ _ZIP = b"PK\x03\x04" + b"\x00" * 60
 
 
 def _load(name: str) -> str:
-    """Read one fixture as text."""
+    """This function reads one fixture as text."""
     return (FIXTURES / name).read_text("utf-8")
 
 
@@ -41,10 +41,10 @@ def _load(name: str) -> str:
 # A fake BIS service
 # --------------------------------------------------------------------------- #
 class FakeBis:
-    """An in-memory stand-in for the BIS statistics API."""
+    """This class is an in-memory stand-in for the BIS statistics API."""
 
     def __init__(self) -> None:
-        """Set up the fake."""
+        """This method sets up the fake."""
         self.data: dict[str, str] = {
             f"data/{CBPOL}/{KEY}": "cbpol_monthly.csv",
             f"data/{CBPOL}/{MIXED}": "cbpol_mixed.csv",
@@ -54,7 +54,7 @@ class FakeBis:
         self.calls: list[tuple[str, dict[str, str], str]] = []
 
     def data_calls(self) -> list[tuple[str, dict[str, str]]]:
-        """The data requests so far."""
+        """This method returns the data requests so far."""
         return [(p, q) for p, q, _ in self.calls if p.startswith("data/")]
 
     def request(
@@ -65,7 +65,7 @@ class FakeBis:
         accept: str = client_module._STRUCTURE_JSON,
         missing_ok: bool = False,
     ) -> str:
-        """Answer one request like the service would."""
+        """This method answers one request like the service would."""
         query = dict(params)
         self.calls.append((path, query, accept))
         if path == "dataflow/BIS/all/latest":
@@ -90,7 +90,7 @@ class FakeBis:
 
 
 class FakeResponse:
-    """A minimal stand-in for :class:`requests.Response`."""
+    """This class is a minimal stand-in for :class:`requests.Response`."""
 
     def __init__(
         self,
@@ -98,7 +98,7 @@ class FakeResponse:
         text: str | bytes = "",
         headers: dict[str, str] | None = None,
     ) -> None:
-        """Set up the fake."""
+        """This method sets up the fake."""
         self.status_code = status
         self.content = text if isinstance(text, bytes) else text.encode("utf-8")
         self.text = self.content.decode("utf-8", errors="replace")
@@ -107,36 +107,36 @@ class FakeResponse:
         self.closed = False
 
     def iter_content(self, chunk_size: int = 1) -> Iterator[bytes]:
-        """Yield the body in chunks."""
+        """This method yields the body in chunks."""
         body = io.BytesIO(self.content)
         while chunk := body.read(min(chunk_size, 16)):
             yield chunk
 
     def close(self) -> None:
-        """Mark the answer closed."""
+        """This method marks the answer closed."""
         self.closed = True
 
 
 class FakeSession:
-    """Answers requests from a queue of responses and records the calls."""
+    """This class answers requests from a queue of responses and records the calls."""
 
     def __init__(self, *responses: FakeResponse) -> None:
-        """Set up the fake."""
+        """This method sets up the fake."""
         self.responses = list(responses)
         self.calls: list[dict[str, Any]] = []
         self.headers: dict[str, str] = {}
 
     def get(self, url: str, **kwargs: Any) -> FakeResponse:
-        """Return the next queued response."""
+        """This method returns the next queued response."""
         self.calls.append({"method": "GET", "url": url, **kwargs})
         return self.responses.pop(0)
 
     def request(self, method: str, url: str, **kwargs: Any) -> FakeResponse:
-        """Return the next queued response (wrapkit sends a HEAD this way)."""
+        """This method returns the next queued response (wrapkit sends a HEAD this way)."""
         self.calls.append({"method": method, "url": url, **kwargs})
         return self.responses.pop(0)
 
 
 def _session_client(session: FakeSession, **kwargs: Any) -> BIS:
-    """Build a client on a fake session (the throttle's sleeps are recorded)."""
+    """This function builds a client on a fake session (the throttle's sleeps are recorded)."""
     return BIS(session=cast("requests.Session", session), **kwargs)

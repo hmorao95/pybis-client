@@ -1,16 +1,20 @@
 """
-Dataflow references and series keys (no HTTP).
+This module handles dataflow references and series keys (no HTTP).
 
 A dataflow is ``ID``, ``AGENCY,ID`` or ``AGENCY,ID,VERSION`` (the agency is
 ``BIS``); a series key has one code per dimension, ``+`` between
 alternatives and an empty part for a wildcard (``M.US+GB``).
 """
 
-from __future__ import annotations
+from __future__ import annotations  # For postponed evaluation of annotations
 
-import re  # Validates keys, flows and period labels.
-from collections.abc import Iterable, Mapping, Sequence  # Keys and code lists.
-from typing import Any, NamedTuple
+import re  # For validating flows and keys
+from collections.abc import (
+    Iterable,  # For telling code lists from single codes
+    Mapping,  # For the key mapping type
+    Sequence,  # For the dimension and code list types
+)
+from typing import Any, NamedTuple  # For loose key values and the flow tuple
 
 # The agency that owns every BIS dataflow.
 _AGENCY = "BIS"
@@ -35,7 +39,7 @@ _KEY_TEXT = re.compile(r"^[A-Za-z0-9_@$\-+.]*$")
 # Dataflows and keys
 # --------------------------------------------------------------------------- #
 class _Flow(NamedTuple):
-    """A dataflow reference: agency, id and version (if pinned)."""
+    """This class is a dataflow reference: agency, id and version (if pinned)."""
 
     agency: str
     id: str
@@ -43,7 +47,7 @@ class _Flow(NamedTuple):
 
     def structure_path(self) -> str:
         """
-        Return the dataflow's path in a structure query.
+        This method returns the dataflow's path in a structure query.
 
         Returns:
             str: ``AGENCY/ID/VERSION``, ``latest`` when not pinned.
@@ -52,7 +56,7 @@ class _Flow(NamedTuple):
 
     def text(self) -> str:
         """
-        Return the reference as a data query (and a user) writes it.
+        This method returns the reference as a data query (and a user) writes it.
 
         Returns:
             str: ``AGENCY,ID``, with ``,VERSION`` when pinned.
@@ -63,7 +67,7 @@ class _Flow(NamedTuple):
 
 def _flow(flow: str) -> _Flow:
     """
-    Parse and check a dataflow reference.
+    This function parses and checks a dataflow reference.
 
     Args:
         flow (str): ``WS_CBPOL``, ``BIS,WS_CBPOL`` or ``BIS,WS_CBPOL,1.0``. A
@@ -90,7 +94,7 @@ def _flow(flow: str) -> _Flow:
 
 def _codes_text(value: object) -> str:
     """
-    Render one dimension's value in a key: a code, ``+`` alternatives or a wildcard.
+    This function renders one dimension's value in a key: a code, ``+`` alternatives or a wildcard.
 
     Args:
         value (object): A code (``"US"`` or ``"US+GB"``), several codes, or
@@ -108,7 +112,7 @@ def _codes_text(value: object) -> str:
 
 def build_key(dimensions: Sequence[str], values: Mapping[str, Any]) -> str:
     """
-    Build a series key from dimension values, in the data structure's order.
+    This function builds a series key from dimension values, in the data structure's order.
 
     Dimension ids match ignoring case (``ref_area`` or ``REF_AREA``). A
     dimension left out, or given ``None`` or an empty list, is a wildcard.
@@ -139,7 +143,7 @@ def build_key(dimensions: Sequence[str], values: Mapping[str, Any]) -> str:
 
 def _key_text(key: str) -> str:
     """
-    Normalise and check a key string.
+    This function normalises and checks a key string.
 
     Args:
         key (str): Such as ``M.US``; ``all`` for every series.

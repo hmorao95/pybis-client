@@ -1,8 +1,8 @@
-"""Sphinx configuration for the pybis-client documentation site."""
+"""This module holds the Sphinx configuration for the pybis-client documentation site."""
 
-from __future__ import annotations
+from __future__ import annotations  # For postponed evaluation of annotations
 
-from importlib import metadata
+from importlib import metadata  # For the installed package version
 
 project = "pybis-client"
 author = "Hugo Morão"

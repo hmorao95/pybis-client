@@ -1,11 +1,11 @@
-"""Tests for :mod:`pybis` itself: the version and the public names."""
+"""This module tests :mod:`pybis` itself: the version and the public names."""
 
-from __future__ import annotations
+from __future__ import annotations  # For postponed evaluation of annotations
 
-from pathlib import Path
-from typing import TYPE_CHECKING
+from pathlib import Path  # For the repository root
+from typing import TYPE_CHECKING  # For imports needed only by the type checker
 
-import pybis
+import pybis  # For the version and the public names
 
 if TYPE_CHECKING:
     pass
@@ -15,7 +15,7 @@ if TYPE_CHECKING:
 # Packaging
 # --------------------------------------------------------------------------- #
 def test_version_matches_citation() -> None:
-    """The version in pyproject.toml, CITATION.cff and the README agree."""
+    """This function checks that the version in pyproject.toml, CITATION.cff and the README agree."""
     root = Path(__file__).resolve().parents[1]
     pyproject = (root / "pyproject.toml").read_text("utf-8")
     citation = (root / "CITATION.cff").read_text("utf-8")
@@ -26,14 +26,14 @@ def test_version_matches_citation() -> None:
 
 
 def test_package_version() -> None:
-    """``pybis.__version__`` is the version in pyproject.toml."""
+    """This function checks that ``pybis.__version__`` is the version in pyproject.toml."""
     root = Path(__file__).resolve().parents[1]
     pyproject = (root / "pyproject.toml").read_text("utf-8")
     assert pybis.__version__ == pyproject.split('version = "', 1)[1].split('"', 1)[0]
 
 
 def test_public_names() -> None:
-    """Every exported name is importable from the package."""
+    """This function checks that every exported name is importable from the package."""
     assert sorted(pybis.__all__) == [
         "Availability",
         "BASE_URL",

@@ -1,25 +1,25 @@
-"""Tests for :mod:`pybis.structure`."""
+"""This module tests :mod:`pybis.structure`."""
 
-from __future__ import annotations
+from __future__ import annotations  # For postponed evaluation of annotations
 
-import json
-from typing import TYPE_CHECKING
+import json  # For editing structure messages
+from typing import TYPE_CHECKING  # For imports needed only by the type checker
 
-import pytest
+import pytest  # For raises
 
 from pybis import (
-    BISError,
-    keys,
-    structure,
+    BISError,  # For the malformed-message error
+    keys,  # For parsing flow references
+    structure,  # For the structure helpers under test
 )
-from tests.fakes import _load
+from tests.fakes import _load  # For reading a fixture
 
 if TYPE_CHECKING:
     pass
 
 
 def test_structure_errors() -> None:
-    """Messages without the dataflow or a data structure are errors."""
+    """This function checks that messages without the dataflow or a data structure are errors."""
     text = _load("structure_cbpol.json")
     with pytest.raises(BISError, match="sent no dataflow BIS,WS_TC"):
         structure._parse_structure(text, keys._flow("WS_TC"))
@@ -35,7 +35,7 @@ def test_structure_errors() -> None:
 
 
 def test_helpers_fallbacks() -> None:
-    """URNs, names, concepts and constraints fall back sensibly."""
+    """This function checks that URNs, names, concepts and constraints fall back sensibly."""
     assert structure._urn("urn:x.Codelist=BIS:CL_FREQ(1.0)") == (
         "BIS",
         "CL_FREQ",

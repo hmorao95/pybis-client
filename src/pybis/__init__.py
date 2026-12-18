@@ -1,5 +1,5 @@
 """
-Public package interface for :mod:`pybis`.
+This module defines the public package interface for :mod:`pybis`.
 
 This package wraps the Bank for International Settlements (BIS) statistics
 API, an SDMX 2.1 REST web service behind the BIS Data Portal: central bank
@@ -32,14 +32,24 @@ Exports:
     main: Entry point for the ``python-fire`` command-line interface.
 """
 
-from __future__ import annotations
+from __future__ import annotations  # For postponed evaluation of annotations
 
-from pybis.cli import main
-from pybis.client import BASE_URL, BIS, BIS_LIMIT, BULK_FORMATS, BULK_URL
-from pybis.exceptions import BISError, BlockedError, RateLimitError
-from pybis.keys import KeySpec, build_key
-from pybis.periods import parse_period
-from pybis.structure import Availability
+from pybis.cli import main  # For re-exporting the CLI entry point
+from pybis.client import (
+    BASE_URL,  # For re-exporting the API root
+    BIS,  # For re-exporting the client
+    BIS_LIMIT,  # For re-exporting the request limit
+    BULK_FORMATS,  # For re-exporting the bulk file formats
+    BULK_URL,  # For re-exporting the bulk files folder
+)
+from pybis.exceptions import (
+    BISError,  # For re-exporting the service error
+    BlockedError,  # For re-exporting the blocked-request error
+    RateLimitError,  # For re-exporting the rate-limit error
+)
+from pybis.keys import KeySpec, build_key  # For re-exporting the key helpers
+from pybis.periods import parse_period  # For re-exporting the period parser
+from pybis.structure import Availability  # For re-exporting the availability type
 
 #: The package version (also in pyproject.toml and CITATION.cff).
 __version__ = "0.1.0"

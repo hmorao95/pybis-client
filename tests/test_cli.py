@@ -1,26 +1,26 @@
-"""Tests for :mod:`pybis.cli`: the Fire commands and the entry point."""
+"""This module tests :mod:`pybis.cli`: the Fire commands and the entry point."""
 
-from __future__ import annotations
+from __future__ import annotations  # For postponed evaluation of annotations
 
-import sys
-from pathlib import Path
-from typing import TYPE_CHECKING, Any
+import sys  # For patching the command-line arguments
+from pathlib import Path  # For the output paths
+from typing import TYPE_CHECKING, Any  # For type-only imports and the CLI fixture
 
-import fire
-import pandas as pd
-import pytest
+import fire  # For running CLI commands through Fire
+import pandas as pd  # For reading back CSVs and building frames
+import pytest  # For monkeypatching, output capture and raises
 
-from pybis import cli as cli_module
-from pybis import client as client_module
-from pybis import structure
+from pybis import cli as cli_module  # For the CLI module under test
+from pybis import client as client_module  # For the CSV media type
+from pybis import structure  # For the availability type
 from tests.fakes import (
-    _ZIP,
-    CBPOL,
-    KEY,
-    FakeBis,
-    FakeResponse,
-    FakeSession,
-    _session_client,
+    _ZIP,  # For a canned zip body
+    CBPOL,  # For the policy-rate dataflow
+    KEY,  # For a series key
+    FakeBis,  # For the fake service type
+    FakeResponse,  # For canned answers
+    FakeSession,  # For a fake session
+    _session_client,  # For a client on a fake session
 )
 
 if TYPE_CHECKING:
@@ -28,7 +28,7 @@ if TYPE_CHECKING:
 
 
 def test_cli_browsing(cli: Any) -> None:
-    """Dataflows, dimensions, codes, keys and availability."""
+    """This function checks the dataflows, dimensions, codes, keys and availability commands."""
     assert "Central bank policy rates" in fire.Fire(cli, command=["dataflows"])
     assert "WS_XRU" in fire.Fire(cli, command=["dataflows", "--search", "exchange"])
     assert "CL_BIS_GL_REF_AREA" in fire.Fire(cli, command=["dimensions", "WS_CBPOL"])
@@ -54,7 +54,7 @@ def test_cli_browsing(cli: Any) -> None:
 
 
 def test_cli_availability_text_without_values() -> None:
-    """A missing series count prints as a dash."""
+    """This function checks that a missing series count prints as a dash."""
     text = cli_module._availability_text(structure.Availability("A,B", None, {}))
     assert text.splitlines()[1] == "series        -"
 
@@ -62,7 +62,7 @@ def test_cli_availability_text_without_values() -> None:
 def test_cli_last_updated_and_bulk(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """last-updated prints UTC or 'unknown'; bulk writes into outputs/."""
+    """This function checks that last-updated prints UTC or 'unknown'; bulk writes into outputs/."""
     monkeypatch.chdir(tmp_path)
     session = FakeSession(
         FakeResponse(200, headers={"Last-Modified": "Wed, 02 Dec 2026 09:48:42 GMT"}),
@@ -85,7 +85,7 @@ def test_cli_last_updated_and_bulk(
 
 
 def test_cli_data(cli: Any, tmp_path: Path, fake: FakeBis) -> None:
-    """Data in each shape, printed or written."""
+    """This function checks the data command in each shape, printed or written."""
     text = fire.Fire(cli, command=["data", CBPOL, KEY, "--start", "2026-07"])
     assert "obs_value" in text
     assert "ref_area_label" not in text  # only the main columns are printed
@@ -106,7 +106,7 @@ def test_cli_data(cli: Any, tmp_path: Path, fake: FakeBis) -> None:
 
 
 def test_cli_update_csv(cli: Any, fake: FakeBis) -> None:
-    """update-csv creates, then reports nothing new."""
+    """This function checks that update-csv creates, then reports nothing new."""
     command = ["update-csv", "policy.csv", CBPOL, KEY, "--start", "2026-07", "--tidy"]
     assert fire.Fire(cli, command=command) == (
         f"Wrote 10 new/revised rows -> {Path('outputs') / 'policy.csv'}"
@@ -117,7 +117,7 @@ def test_cli_update_csv(cli: Any, fake: FakeBis) -> None:
 
 
 def test_dims_parsing() -> None:
-    """The --dims argument."""
+    """This function checks the parsing of the --dims argument."""
     assert cli_module._dims(None) is None
     assert cli_module._dims("REF_AREA=US+GB; freq = M;;") == {
         "REF_AREA": "US+GB",
@@ -130,7 +130,7 @@ def test_dims_parsing() -> None:
 def test_main_turns_errors_into_exit_code(
     cli: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """An expected error prints one line and exits 1."""
+    """This function checks that an expected error prints one line and exits 1."""
     monkeypatch.setattr(
         sys, "argv", ["pybis-client", "data", CBPOL, KEY, "--start", "June"]
     )
@@ -143,7 +143,7 @@ def test_main_turns_errors_into_exit_code(
 def test_main_runs_and_logs_to_file(
     cli: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """The log file collects the fetch summary."""
+    """This function checks that the log file collects the fetch summary."""
     monkeypatch.setattr(
         sys,
         "argv",
@@ -155,7 +155,7 @@ def test_main_runs_and_logs_to_file(
 
 
 def test_main_columns() -> None:
-    """The printed columns of the long shape."""
+    """This function checks the printed columns of the long shape."""
     frame = pd.DataFrame(
         columns=["key", "ref_area", "time_period", "date", "obs_value", "unit_mult"]
     )
@@ -168,7 +168,7 @@ def test_main_columns() -> None:
 
 
 def test_cli_entry_point_returns_none(monkeypatch: pytest.MonkeyPatch) -> None:
-    """``cli()`` sets UTF-8 pipes, runs ``main()`` and returns None (exit 0)."""
+    """This function checks that ``cli()`` sets UTF-8 pipes, runs ``main()`` and returns None (exit 0)."""
     calls: list[str] = []
     monkeypatch.setattr(cli_module, "_utf8_pipes", lambda: calls.append("pipes"))
     monkeypatch.setattr(cli_module, "main", lambda: calls.append("main"))
@@ -177,10 +177,10 @@ def test_cli_entry_point_returns_none(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_utf8_pipes(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Redirected streams are switched to UTF-8; a console is left alone."""
+    """This function checks that redirected streams are switched to UTF-8; a console is left alone."""
 
     class Stream:
-        """A stand-in for a text stream."""
+        """This class is a stand-in for a text stream."""
 
         def __init__(self, *, tty: bool) -> None:
             self.tty = tty

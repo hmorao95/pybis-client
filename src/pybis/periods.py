@@ -1,21 +1,21 @@
 """
-SDMX period labels: parsing them into dates and checking period bounds (no HTTP).
+This module handles SDMX period labels: parsing them into dates and checking period bounds (no HTTP).
 
 Labels are ``2024`` (or ``2024-A1``), ``2024-S1``, ``2024-Q3``, ``2024-07``
 (or ``2024-M07``), ``2024-W27`` and ``2024-07-01``.
 """
 
-from __future__ import annotations
+from __future__ import annotations  # For postponed evaluation of annotations
 
-import datetime as dt  # Period bounds and update times.
-import re  # Validates keys, flows and period labels.
-from typing import TYPE_CHECKING
+import datetime as dt  # For period start dates
+import re  # For matching period labels
+from typing import TYPE_CHECKING  # For imports needed only by the type checker
 
-import pandas as pd  # The tabular data type returned throughout.
+import pandas as pd  # For period lengths and timestamps
 
 if TYPE_CHECKING:
     # Imported only for type checking; these names are used purely in annotations.
-    from collections.abc import Callable
+    from collections.abc import Callable  # For the period parser type
 
 
 # Period labels, by frequency.
@@ -52,7 +52,7 @@ _LENGTHS: tuple[tuple[re.Pattern[str], pd.DateOffset], ...] = (
 # --------------------------------------------------------------------------- #
 def _period_start(label: object) -> pd.Timestamp | None:
     """
-    Return the first day of a period label, or ``None`` if it is not one.
+    This function returns the first day of a period label, or ``None`` if it is not one.
 
     Args:
         label (object): A label such as ``2024``, ``2024-S2``, ``2024-Q3``,
@@ -74,7 +74,7 @@ def _period_start(label: object) -> pd.Timestamp | None:
 
 def parse_period(label: str) -> pd.Timestamp:
     """
-    Turn an SDMX period label into the first day of the period.
+    This function turns an SDMX period label into the first day of the period.
 
     The labels follow the frequency: ``2024`` (annual), ``2024-S1``
     (half-year), ``2024-Q2`` (quarter), ``2024-06`` or ``2024-M06`` (month),
@@ -101,7 +101,7 @@ def parse_period(label: str) -> pd.Timestamp:
 
 def _period_after(label: str) -> pd.Timestamp:
     """
-    Return the first day after the period of a label.
+    This function returns the first day after the period of a label.
 
     An end bound covers its whole period: ``end="2024"`` runs to the end of
     2024, so the day after is 2025-01-01.
@@ -120,7 +120,7 @@ def _period_after(label: str) -> pd.Timestamp:
 
 def _bound(value: str | dt.date | None, name: str) -> str | None:
     """
-    Check a ``start``/``end`` argument and return it as the service expects it.
+    This function checks a ``start``/``end`` argument and returns it as the service expects it.
 
     Args:
         value (str | dt.date | None): A period label or a date.

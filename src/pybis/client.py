@@ -1,5 +1,5 @@
 """
-Client for the Bank for International Settlements (BIS) statistics API.
+This module provides the client for the Bank for International Settlements (BIS) statistics API.
 
 The BIS publishes its statistics (central bank policy rates, effective and
 bilateral exchange rates, credit to the non-financial sector, credit-to-GDP
@@ -47,63 +47,78 @@ Example:
     >>> bis.bulk("WS_CBPOL", "csv_col", path="cbpol.zip")
 """
 
-from __future__ import annotations
+from __future__ import annotations  # For postponed evaluation of annotations
 
-import email.utils  # Parses the Last-Modified header.
-import json  # Structure messages are SDMX-JSON.
-import numbers  # Accepts numpy integers where ints are.
-import re  # Validates keys, flows and period labels.
-from collections.abc import Mapping  # Keys and code lists.
-from pathlib import Path  # Cross-platform paths for the outputs.
-from types import MappingProxyType  # The read-only table of host limits.
-from typing import TYPE_CHECKING, Any, Literal, overload, override
+import email.utils  # For parsing the Last-Modified header
+import json  # For decoding SDMX-JSON error bodies
+import numbers  # For accepting numpy integers as counts
+import re  # For spotting HTML and XML error text
+from collections.abc import Mapping  # For the dimension values type
+from pathlib import Path  # For the bulk file paths
+from types import MappingProxyType  # For the read-only table of host limits
+from typing import (
+    TYPE_CHECKING,  # For imports needed only by the type checker
+    Any,  # For loosely typed values and options
+    Literal,  # For the as_polars overloads
+    overload,  # For the data return types
+    override,  # For marking the base-client overrides
+)
 
-import pandas as pd  # The tabular data type returned throughout.
+import pandas as pd  # For the result frames
 
 # Shared plumbing of the wrappers (client base, retries, frames, CLI).
-from wrapkit.client import BaseClient
-from wrapkit.frames import as_polars as _to_polars
-from wrapkit.http import RateLimit, RetryPolicy
-from wrapkit.incremental import read_existing, select_new
-from wrapkit.io import write_frame
-from wrapkit.log import package_logger
-
-from pybis.exceptions import BISError, BlockedError
-from pybis.frames import _to_tidy, _to_wide, _typed
-from pybis.incremental import (
-    _LOOKBACK_DAYS,
-    _apply_update,
-    _checked,
-    _key_value,
-    _lookback_start,
-    _numeric,
+from wrapkit.client import BaseClient  # For the shared client base
+from wrapkit.frames import as_polars as _to_polars  # For the polars conversion
+from wrapkit.http import RateLimit, RetryPolicy  # For the request limit and retry rules
+from wrapkit.incremental import (
+    read_existing,  # For reading what is already held
+    select_new,  # For picking new and revised rows
 )
-from pybis.keys import _AGENCY, _Flow, _flow, _key_text, build_key
-from pybis.periods import _bound, _period_after, parse_period
+from wrapkit.io import write_frame  # For writing frames to files
+from wrapkit.log import package_logger  # For the package logger
+
+from pybis.exceptions import BISError, BlockedError  # For the service errors
+from pybis.frames import _to_tidy, _to_wide, _typed  # For the wide and tidy shapes
+from pybis.incremental import (
+    _LOOKBACK_DAYS,  # For the default look-back
+    _apply_update,  # For merging fetched rows into the CSV
+    _checked,  # For checking a stored extract's shape
+    _key_value,  # For the key and compared columns
+    _lookback_start,  # For the look-back start
+    _numeric,  # For the numeric value columns
+)
+from pybis.keys import (
+    _AGENCY,  # For the default agency
+    _Flow,  # For the flow reference type
+    _flow,  # For parsing flow references
+    _key_text,  # For normalising key strings
+    build_key,  # For building keys from values
+)
+from pybis.periods import _bound, _period_after, parse_period  # For period bound checks
 from pybis.structure import (
-    _actual_constraint,
-    _availability,
-    _check_codes,
-    _concept_name,
-    _find_component,
-    _json,
-    _parse_dataflows,
-    _parse_structure,
+    _actual_constraint,  # For the actual content constraint
+    _availability,  # For reading availability
+    _check_codes,  # For checking key codes
+    _concept_name,  # For dimension concept names
+    _find_component,  # For finding a dimension or attribute
+    _json,  # For decoding structure messages
+    _parse_dataflows,  # For reading the dataflow list
+    _parse_structure,  # For reading a structure message
 )
 
 if TYPE_CHECKING:
     # Imported only for type checking; these names are used purely in annotations.
-    import datetime as dt
-    from collections.abc import Sequence
+    import datetime as dt  # For the date argument types
+    from collections.abc import Sequence  # For the query parameters type
 
-    import polars as pl
-    import requests  # HTTP client for the BIS web services.
-    from wrapkit.io import FrameFormat
+    import polars as pl  # For the polars return type
+    import requests  # For the session and response types
+    from wrapkit.io import FrameFormat  # For the output format type
 
-    from pybis.keys import KeySpec
+    from pybis.keys import KeySpec  # For the key argument type
     from pybis.structure import (
-        Availability,
-        _Structure,
+        Availability,  # For the availability type
+        _Structure,  # For the structure type
     )
 
 
@@ -180,7 +195,7 @@ _log = package_logger(_PACKAGE)
 
 def _error_text(resp: requests.Response) -> str:
     """
-    Extract a short error message from a BIS error answer.
+    This function extracts a short error message from a BIS error answer.
 
     The API answers errors as SDMX-ML ``<message:Error>`` documents (``No
     data for data query against the dataflow: ...``); other answers can be
@@ -209,7 +224,7 @@ def _error_text(resp: requests.Response) -> str:
 
 def _is_blocked(resp: requests.Response) -> bool:
     """
-    Tell whether a host refused a request with an HTML page.
+    This function tells whether a host refused a request with an HTML page.
 
     Args:
         resp (requests.Response): An answer.
@@ -226,7 +241,7 @@ def _is_blocked(resp: requests.Response) -> bool:
 
 def _blocked_message(name: str) -> str:
     """
-    Describe a request a host refused with an HTML page.
+    This function describes a request a host refused with an HTML page.
 
     Args:
         name (str): What was asked for.
@@ -243,7 +258,7 @@ def _blocked_message(name: str) -> str:
 
 def _error_message(resp: requests.Response, name: str) -> str:
     """
-    Describe an HTTP error answer in one short line.
+    This function describes an HTTP error answer in one short line.
 
     Args:
         resp (requests.Response): The answer (status 400 or more).
@@ -260,7 +275,7 @@ def _error_message(resp: requests.Response, name: str) -> str:
 
 def _bulk_flow(flow: str, fmt: str) -> tuple[str, str]:
     """
-    Check a bulk-file request and return the dataflow id and file name.
+    This function checks a bulk-file request and returns the dataflow id and file name.
 
     Args:
         flow (str): The dataflow (its version, if any, is ignored: bulk files
@@ -282,7 +297,7 @@ def _bulk_flow(flow: str, fmt: str) -> tuple[str, str]:
 
 def _stream_zip(resp: requests.Response, partial: Path, name: str) -> int:
     """
-    Stream a bulk zip file's body to a file.
+    This function streams a bulk zip file's body to a file.
 
     Args:
         resp (requests.Response): The streamed answer.
@@ -311,7 +326,7 @@ def _stream_zip(resp: requests.Response, partial: Path, name: str) -> int:
 # --------------------------------------------------------------------------- #
 class BIS(BaseClient):
     """
-    Client for the BIS statistics API and the Data Portal's bulk files.
+    This class is a client for the BIS statistics API and the Data Portal's bulk files.
 
     One instance lists dataflows, describes their dimensions and codes, builds
     series keys, pulls data into typed DataFrames and downloads bulk files.
@@ -365,7 +380,7 @@ class BIS(BaseClient):
         session: requests.Session | None = None,
     ) -> None:
         """
-        Initialise the client; performs no network access.
+        This method initialises the client; it performs no network access.
 
         Args:
             timeout (float): Per-request timeout in seconds.
@@ -407,7 +422,7 @@ class BIS(BaseClient):
         body: object = None,
     ) -> None:
         """
-        Log a request at DEBUG: ``HEAD <file>``, else the method, path and query.
+        This method logs a request at DEBUG: ``HEAD <file>``, else the method, path and query.
 
         Args:
             method (str): The HTTP method.
@@ -424,7 +439,7 @@ class BIS(BaseClient):
     @override
     def _check(self, resp: requests.Response, label: str) -> None:
         """
-        Turn an error answer into an exception, except a 404.
+        This method turns an error answer into an exception, except a 404.
 
         A 404 is left to the caller, which knows what it means there: no
         data for a query (an empty answer with ``missing_ok``), an unknown
@@ -454,7 +469,7 @@ class BIS(BaseClient):
         missing_ok: bool = False,
     ) -> str:
         """
-        Perform one GET below :data:`BASE_URL` and return the body as text.
+        This method performs one GET below :data:`BASE_URL` and returns the body as text.
 
         Waits its turn under :data:`BIS_LIMIT` (key ``stats.bis.org``), calls
         the service (retrying 5xx answers and dropped connections) and turns
@@ -493,7 +508,7 @@ class BIS(BaseClient):
 
     def _bulk_get(self, name: str, *, stream: bool = False) -> requests.Response:
         """
-        GET one bulk file of the Data Portal.
+        This method sends a GET for one bulk file of the Data Portal.
 
         Waits its turn under :data:`BIS_LIMIT` (key ``data.bis.org``).
 
@@ -527,7 +542,7 @@ class BIS(BaseClient):
 
     def _bulk_head(self, name: str) -> requests.Response:
         """
-        Ask for the headers of one bulk file (HEAD, nothing downloaded).
+        This method asks for the headers of one bulk file (HEAD, nothing downloaded).
 
         Waits its turn under :data:`BIS_LIMIT` (key ``data.bis.org``), and is
         retried like any other request.
@@ -558,7 +573,7 @@ class BIS(BaseClient):
     # ------------------------------------------------------------------ #
     def dataflows(self, search: str | None = None) -> pd.DataFrame:
         """
-        List the dataflows of the BIS statistics API.
+        This method lists the dataflows of the BIS statistics API.
 
         The list (about thirty dataflows) is fetched once per client.
 
@@ -585,7 +600,7 @@ class BIS(BaseClient):
 
     def _structure(self, flow: str | _Flow) -> _Structure:
         """
-        Fetch (once per client) a dataflow's structure with its descendants.
+        This method fetches (once per client) a dataflow's structure with its descendants.
 
         One request brings the data structure, the concept names and the
         code lists.
@@ -607,7 +622,7 @@ class BIS(BaseClient):
 
     def _flow_availability(self, flow: str | _Flow) -> Availability | None:
         """
-        Fetch (once per client) the codes with data of a whole dataflow.
+        This method fetches (once per client) the codes with data of a whole dataflow.
 
         Args:
             flow (str | _Flow): The dataflow.
@@ -626,7 +641,7 @@ class BIS(BaseClient):
 
     def dimensions(self, flow: str) -> pd.DataFrame:
         """
-        Describe a dataflow's key: its dimensions in order.
+        This method describes a dataflow's key: its dimensions in order.
 
         The first call for a dataflow sends two requests (the structure and
         the codes with data); both are remembered by the client.
@@ -670,7 +685,7 @@ class BIS(BaseClient):
         with_data: bool = True,
     ) -> pd.DataFrame:
         """
-        List the codes of a dimension (or a coded attribute such as ``UNIT_MEASURE``).
+        This method lists the codes of a dimension (or a coded attribute such as ``UNIT_MEASURE``).
 
         Args:
             flow (str): The dataflow.
@@ -711,7 +726,7 @@ class BIS(BaseClient):
 
     def build_key(self, flow: str, values: Mapping[str, Any] | None = None) -> str:
         """
-        Build a series key for a dataflow from dimension values.
+        This method builds a series key for a dataflow from dimension values.
 
         Reads the dimension order from the dataflow's structure (one request,
         then remembered) and checks every code against the dimension's code
@@ -733,7 +748,7 @@ class BIS(BaseClient):
 
     def _target(self, flow: str, key: KeySpec) -> tuple[_Flow, str]:
         """
-        Resolve a dataflow and a key argument.
+        This method resolves a dataflow and a key argument.
 
         The structure is fetched only for a mapping of dimension values.
 
@@ -762,7 +777,7 @@ class BIS(BaseClient):
     # ------------------------------------------------------------------ #
     def availability(self, flow: str, key: KeySpec = None) -> Availability:
         """
-        Ask what a dataflow, or a key of it, holds.
+        This method asks what a dataflow, or a key of it, holds.
 
         One ``availableconstraint`` request, never remembered: the service
         computes the series count and the codes with data per dimension.
@@ -791,7 +806,7 @@ class BIS(BaseClient):
 
     def last_updated(self, flow: str) -> pd.Timestamp | None:
         """
-        Return when the Data Portal last rebuilt a dataflow's bulk file.
+        This method returns when the Data Portal last rebuilt a dataflow's bulk file.
 
         The API itself gives no update time; the Data Portal rebuilds a
         dataflow's bulk files at each release, so their ``Last-Modified``
@@ -829,7 +844,7 @@ class BIS(BaseClient):
         self, flow: str, fmt: str = "csv_flat", path: str | Path | None = None
     ) -> bytes | Path:
         """
-        Download a dataflow's bulk file from the BIS Data Portal.
+        This method downloads a dataflow's bulk file from the BIS Data Portal.
 
         The Data Portal (https://data.bis.org/bulkdownload) offers each
         dataflow as a zip file in several formats: ``csv_flat`` (one row per
@@ -896,7 +911,7 @@ class BIS(BaseClient):
         labels: bool = True,
     ) -> pd.DataFrame:
         """
-        Run one data query and return the typed long frame.
+        This method runs one data query and returns the typed long frame.
 
         Args:
             flow (str): The dataflow.
@@ -988,7 +1003,7 @@ class BIS(BaseClient):
         as_polars: bool = False,
     ) -> pd.DataFrame | pl.DataFrame:
         """
-        Fetch data of a dataflow into a DataFrame.
+        This method fetches data of a dataflow into a DataFrame.
 
         The default (long) frame has one row per series and observation:
         ``key`` (the dimension codes joined by dots, ``M.US``), each
@@ -1058,7 +1073,7 @@ class BIS(BaseClient):
         self, flow: str, key: KeySpec, kwargs: Mapping[str, Any]
     ) -> pd.DataFrame:
         """
-        Run :meth:`data` for a pandas result, ignoring ``as_polars``.
+        This method runs :meth:`data` for a pandas result, ignoring ``as_polars``.
 
         Args:
             flow (str): The dataflow.
@@ -1083,7 +1098,7 @@ class BIS(BaseClient):
         kwargs: Mapping[str, Any],
     ) -> Path:
         """
-        Fetch with :meth:`data` and write the result.
+        This method fetches with :meth:`data` and writes the result.
 
         Args:
             path (str | Path): Destination.
@@ -1104,7 +1119,7 @@ class BIS(BaseClient):
         self, path: str | Path, flow: str, key: KeySpec = None, **kwargs: Any
     ) -> Path:
         """
-        Fetch with :meth:`data` and write a CSV.
+        This method fetches with :meth:`data` and writes a CSV.
 
         Args:
             path (str | Path): Destination ``.csv`` path.
@@ -1121,7 +1136,7 @@ class BIS(BaseClient):
         self, path: str | Path, flow: str, key: KeySpec = None, **kwargs: Any
     ) -> Path:
         """
-        Fetch with :meth:`data` and write an Excel workbook (sheet ``data``).
+        This method fetches with :meth:`data` and writes an Excel workbook (sheet ``data``).
 
         Args:
             path (str | Path): Destination ``.xlsx`` path.
@@ -1138,7 +1153,7 @@ class BIS(BaseClient):
         self, path: str | Path, flow: str, key: KeySpec = None, **kwargs: Any
     ) -> Path:
         """
-        Fetch with :meth:`data` and write a Parquet file.
+        This method fetches with :meth:`data` and writes a Parquet file.
 
         Args:
             path (str | Path): Destination ``.parquet`` path.
@@ -1155,7 +1170,7 @@ class BIS(BaseClient):
         self, path: str | Path, flow: str, key: KeySpec = None, **kwargs: Any
     ) -> Path:
         """
-        Fetch with :meth:`data` and write JSON records (ISO dates).
+        This method fetches with :meth:`data` and writes JSON records (ISO dates).
 
         Args:
             path (str | Path): Destination ``.json`` path.
@@ -1181,7 +1196,7 @@ class BIS(BaseClient):
         **kwargs: Any,
     ) -> pd.DataFrame:
         """
-        Fetch only the observations missing from an already-extracted set.
+        This method fetches only the observations missing from an already-extracted set.
 
         The file-free building block behind :meth:`update_csv`: it fetches with
         :meth:`data` and returns the rows whose key (series key and date; in
@@ -1231,7 +1246,7 @@ class BIS(BaseClient):
         **kwargs: Any,
     ) -> pd.DataFrame:
         """
-        Incrementally update a CSV with new and revised observations.
+        This method incrementally updates a CSV with new and revised observations.
 
         On the first run the full extract is written. Later runs re-fetch a
         look-back window: from ``lookback_days`` (730 by default) before the
@@ -1279,7 +1294,7 @@ class BIS(BaseClient):
 
 def _count(value: int | None, name: str) -> str | None:
     """
-    Check an observation count.
+    This function checks an observation count.
 
     Args:
         value (int | None): The count.
@@ -1301,7 +1316,7 @@ def _count(value: int | None, name: str) -> str | None:
 
 def _no_wide(kwargs: Mapping[str, Any]) -> None:
     """
-    Refuse the wide shape for incremental updates.
+    This function refuses the wide shape for incremental updates.
 
     Args:
         kwargs (Mapping[str, Any]): The :meth:`BIS.data` arguments.

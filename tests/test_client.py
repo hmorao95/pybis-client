@@ -1,50 +1,50 @@
 """
-Tests for :mod:`pybis.client`, never on the network.
+This module tests :mod:`pybis.client`, never on the network.
 
 The fake service is fed to the client by monkeypatching :meth:`BIS._request`
 (the API's HTTP choke point), or a fake ``requests.Session`` is put
 underneath it.
 """
 
-from __future__ import annotations
+from __future__ import annotations  # For postponed evaluation of annotations
 
-import builtins
-import json
-import logging
-from pathlib import Path
-from typing import TYPE_CHECKING, Any, cast
+import builtins  # For hiding polars from imports
+import json  # For decoding structure bodies
+import logging  # For capturing log lines
+from pathlib import Path  # For the temporary file paths
+from typing import TYPE_CHECKING, Any, cast  # For type-only imports, Any and cast
 
-import numpy as np
-import pandas as pd
-import polars as pl
-import pytest
-import requests
-from wrapkit.http import Throttle
-from wrapkit.testing import FakeResponse as WrapkitResponse
-from wrapkit.testing import FakeSession as WrapkitSession
+import numpy as np  # For numpy counts and NaN checks
+import pandas as pd  # For timestamps and reading CSVs
+import polars as pl  # For checking polars results
+import pytest  # For monkeypatching, log capture, approx and raises
+import requests  # For connection errors and session types
+from wrapkit.http import Throttle  # For the shared throttle state
+from wrapkit.testing import FakeResponse as WrapkitResponse  # For wrapkit's answers
+from wrapkit.testing import FakeSession as WrapkitSession  # For wrapkit's fake session
 
 from pybis import (
-    BASE_URL,
-    BIS,
-    BIS_LIMIT,
-    BULK_URL,
-    BISError,
-    BlockedError,
-    RateLimitError,
-    structure,
+    BASE_URL,  # For the API root
+    BIS,  # For the client under test
+    BIS_LIMIT,  # For the request limit
+    BULK_URL,  # For the bulk files folder
+    BISError,  # For the service error
+    BlockedError,  # For the blocked-request error
+    RateLimitError,  # For the rate-limit error
+    structure,  # For the code checks
 )
-from pybis import client as client_module
+from pybis import client as client_module  # For the media types and block check
 from tests.fakes import (
-    _DIMS,
-    _ZIP,
-    CBPOL,
-    KEY,
-    MIXED,
-    FakeBis,
-    FakeResponse,
-    FakeSession,
-    _load,
-    _session_client,
+    _DIMS,  # For the policy-rate dimensions
+    _ZIP,  # For a canned zip body
+    CBPOL,  # For the policy-rate dataflow
+    KEY,  # For a series key
+    MIXED,  # For a mixed-frequency key
+    FakeBis,  # For the fake service type
+    FakeResponse,  # For canned answers
+    FakeSession,  # For a fake session
+    _load,  # For reading fixtures
+    _session_client,  # For a client on a fake session
 )
 
 if TYPE_CHECKING:
@@ -52,7 +52,7 @@ if TYPE_CHECKING:
 
 
 def test_dataflows(client: BIS, fake: FakeBis) -> None:
-    """The dataflow list, with search, fetched once."""
+    """This function checks the dataflow list, with search, fetched once."""
     flows = client.dataflows()
     assert list(flows.columns) == ["agency", "flow", "version", "name"]
     assert len(flows) == 6
@@ -71,7 +71,7 @@ def test_dataflows(client: BIS, fake: FakeBis) -> None:
 
 
 def test_dimensions(client: BIS, fake: FakeBis) -> None:
-    """Dimensions in key order, with concept names and code counts."""
+    """This function checks the dimensions in key order, with concept names and code counts."""
     dims = client.dimensions("WS_CBPOL")
     assert dims["dimension"].tolist() == _DIMS
     assert dims["position"].tolist() == [1, 2]
@@ -91,7 +91,7 @@ def test_dimensions(client: BIS, fake: FakeBis) -> None:
 
 
 def test_structure_parts(client: BIS) -> None:
-    """The DSD, its code lists and attributes."""
+    """This function checks the DSD, its code lists and attributes."""
     spec = client._structure(CBPOL)
     assert spec.name == "Central bank policy rates"
     assert spec.dimensions[1].codelist == ("BIS", "CL_BIS_GL_REF_AREA", "1.0")
@@ -99,7 +99,7 @@ def test_structure_parts(client: BIS) -> None:
 
 
 def test_codes(client: BIS) -> None:
-    """Codes with data by default; every code on request; attributes too."""
+    """This function checks that codes with data come by default, every code on request, and attributes too."""
     assert client.codes(CBPOL, "freq")["code"].tolist() == ["D", "M"]
     assert len(client.codes(CBPOL, "FREQ", with_data=False)) == 8
     assert client.codes(CBPOL, "ref_area", search="united")["code"].tolist() == [
@@ -114,7 +114,7 @@ def test_codes(client: BIS) -> None:
 
 
 def test_client_build_key_checks_codes(client: BIS) -> None:
-    """Codes are checked against the code lists, with a hint for case."""
+    """This function checks that codes are checked against the code lists, with a hint for case."""
     assert client.build_key(CBPOL, {"ref_area": ["US", "GB"], "freq": "M"}) == KEY
     with pytest.raises(ValueError, match=r"'m' is not a code.*Did you mean 'M'"):
         client.build_key(CBPOL, {"freq": "m"})
@@ -128,7 +128,7 @@ def test_client_build_key_checks_codes(client: BIS) -> None:
 # Availability and updates
 # --------------------------------------------------------------------------- #
 def test_availability(client: BIS, fake: FakeBis) -> None:
-    """The whole dataflow: series count and codes with data."""
+    """This function checks the whole dataflow's availability: series count and codes with data."""
     avail = client.availability("WS_CBPOL")
     assert avail.flow == CBPOL
     assert avail.series is not None
@@ -139,7 +139,7 @@ def test_availability(client: BIS, fake: FakeBis) -> None:
 
 
 def test_availability_of_a_key(client: BIS, fake: FakeBis) -> None:
-    """A key's availability is computed by the service."""
+    """This function checks that a key's availability is computed by the service."""
     avail = client.availability(CBPOL, KEY)
     assert avail.series == 2
     assert avail.codes == {"REF_AREA": ("GB", "US"), "FREQ": ("M",)}
@@ -149,7 +149,7 @@ def test_availability_of_a_key(client: BIS, fake: FakeBis) -> None:
 
 
 def test_availability_missing(client: BIS, monkeypatch: pytest.MonkeyPatch) -> None:
-    """No actual constraint is an error; without one, every code is listed."""
+    """This function checks that no actual constraint is an error; without one, every code is listed."""
     text = _load("available_cbpol.json").replace('"actual"', '"allowed"')
     monkeypatch.setattr(BIS, "_request", lambda *a, **k: text)
     with pytest.raises(BISError, match="no availability"):
@@ -169,7 +169,7 @@ def test_availability_missing(client: BIS, monkeypatch: pytest.MonkeyPatch) -> N
 # Data
 # --------------------------------------------------------------------------- #
 def test_data_long_frame(client: BIS, fake: FakeBis) -> None:
-    """The long frame: key, codes and labels, period, date, value, attributes."""
+    """This function checks the long frame: key, codes and labels, period, date, value, attributes."""
     frame = client.data(CBPOL, KEY, start="2026-07")
     assert list(frame.columns[:5]) == [
         "key",
@@ -201,7 +201,7 @@ def test_data_long_frame(client: BIS, fake: FakeBis) -> None:
 
 
 def test_data_codes_only(client: BIS, fake: FakeBis) -> None:
-    """labels=False asks for plain SDMX-CSV 2.0 and has no label columns."""
+    """This function checks that labels=False asks for plain SDMX-CSV 2.0 and has no label columns."""
     frame = client.data("WS_CBPOL", KEY, labels=False)
     assert not any(c.endswith("_label") for c in frame.columns)
     assert list(frame.columns[:3]) == ["key", "freq", "ref_area"]
@@ -210,7 +210,7 @@ def test_data_codes_only(client: BIS, fake: FakeBis) -> None:
 
 
 def test_data_mapping_key(client: BIS, fake: FakeBis) -> None:
-    """A mapping fetches the structure once, then the data."""
+    """This function checks that a mapping fetches the structure once, then the data."""
     values = {"freq": "M", "ref_area": ["US", "GB"]}
     assert len(client.data("WS_CBPOL", values)) == 10
     client.data("WS_CBPOL", values)
@@ -222,7 +222,7 @@ def test_data_mapping_key(client: BIS, fake: FakeBis) -> None:
 
 
 def test_data_pinned_version_and_counts(client: BIS, fake: FakeBis) -> None:
-    """A pinned version goes into the path; counts become parameters."""
+    """This function checks that a pinned version goes into the path; counts become parameters."""
     fake.data[f"data/{CBPOL},1.0/{KEY}"] = "cbpol_monthly.csv"
     client.data(
         f"{CBPOL},1.0", KEY, end="2026", first_n=cast("int", np.int64(2)), last_n=3
@@ -236,7 +236,7 @@ def test_data_pinned_version_and_counts(client: BIS, fake: FakeBis) -> None:
 def test_data_all_series_warns(
     client: BIS, fake: FakeBis, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """No key asks for 'all' with a warning; nothing matching is empty."""
+    """This function checks that no key asks for 'all' with a warning; nothing matching is empty."""
     with caplog.at_level(logging.WARNING, logger="pybis"):
         assert client.data(CBPOL).empty
     assert "asking for every series" in caplog.text
@@ -246,7 +246,7 @@ def test_data_all_series_warns(
 
 
 def test_data_argument_errors(client: BIS) -> None:
-    """Bad bounds, counts and shapes are refused before any request."""
+    """This function checks that bad bounds, counts and shapes are refused before any request."""
     with pytest.raises(ValueError, match="is after end"):
         client.data(CBPOL, KEY, start="2025-02", end="2025-01")
     with pytest.raises(ValueError, match="first_n must be a positive whole number"):
@@ -259,7 +259,7 @@ def test_data_argument_errors(client: BIS) -> None:
 
 
 def test_mixed_frequencies_units(client: BIS) -> None:
-    """Days, quarters and years; a quoted label with a comma; a missing value."""
+    """This function checks days, quarters and years; a quoted label with a comma; a missing value."""
     frame = client.data(CBPOL, MIXED)
     assert frame["key"].tolist() == ["A.JP", "D.US", "Q.XM"]
     assert frame["date"].tolist() == [
@@ -279,7 +279,7 @@ def test_mixed_frequencies_units(client: BIS) -> None:
 
 
 def test_attribute_rows_are_spread(client: BIS) -> None:
-    """Attribute-only rows fill the observations they describe, then go."""
+    """This function checks that attribute-only rows fill the observations they describe, then go."""
     frame = client.data("WS_EER", "M.N.B.US+GB")
     assert frame["key"].tolist() == ["M.N.B.GB", "M.N.B.US"]
     assert frame["unit_measure"].tolist() == ["882", "882"]
@@ -289,7 +289,7 @@ def test_attribute_rows_are_spread(client: BIS) -> None:
 
 
 def test_wide_and_tidy(client: BIS) -> None:
-    """Wide: one column per key; tidy: the shared long shape."""
+    """This function checks the wide shape (one column per key) and the tidy one (the shared long shape)."""
     wide = client.data(CBPOL, KEY, wide=True)
     assert wide.columns.tolist() == ["date", "M.GB", "M.US"]
     assert len(wide) == 5
@@ -302,7 +302,7 @@ def test_wide_and_tidy(client: BIS) -> None:
 
 
 def test_polars_output(client: BIS) -> None:
-    """as_polars returns a polars frame."""
+    """This function checks that as_polars returns a polars frame."""
     frame = client.data(CBPOL, KEY, tidy=True, as_polars=True)
     assert isinstance(frame, pl.DataFrame)
     assert frame.height == 10
@@ -311,7 +311,7 @@ def test_polars_output(client: BIS) -> None:
 def test_polars_missing_gives_hint(
     client: BIS, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Without polars, the error names the extra."""
+    """This function checks that without polars, the error names the extra."""
     real_import = builtins.__import__
 
     def fake_import(name: str, *args: Any, **kwargs: Any) -> Any:
@@ -325,7 +325,7 @@ def test_polars_missing_gives_hint(
 
 
 def test_request_headers_decoding_and_no_cache() -> None:
-    """User-Agent, gzip and the Accept header are sent; nothing is cached."""
+    """This function checks that User-Agent, gzip and the Accept header are sent; nothing is cached."""
     body = "﻿STRUCTURE,X\n"
     session = FakeSession(FakeResponse(200, body), FakeResponse(200, "{}"))
     bis = _session_client(session)
@@ -345,7 +345,7 @@ def test_request_headers_decoding_and_no_cache() -> None:
 
 
 def test_default_session() -> None:
-    """The default client's session sends the package User-Agent."""
+    """This function checks that the default client's session sends the package User-Agent."""
     bis = BIS()
     assert "pybis-client" in str(bis.session.headers["User-Agent"])
     assert repr(bis) == "BIS(timeout=60.0)"
@@ -353,7 +353,7 @@ def test_default_session() -> None:
 
 
 def test_callers_session_keeps_its_user_agent() -> None:
-    """A caller's own User-Agent is kept; requests' stock one is replaced."""
+    """This function checks that a caller's own User-Agent is kept; requests' stock one is replaced."""
     custom = WrapkitSession(WrapkitResponse(text="a"))
     custom.headers["User-Agent"] = "custom/1.0"
     BIS(session=custom)._request("dataflow/BIS/all/latest")
@@ -364,7 +364,7 @@ def test_callers_session_keeps_its_user_agent() -> None:
 
 
 def test_close_and_context_manager(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The client closes a session it made, never a caller's."""
+    """This function checks that the client closes a session it made, never a caller's."""
     closed: list[bool] = []
     with BIS() as bis:
         monkeypatch.setattr(bis.session, "close", lambda: closed.append(True))
@@ -376,7 +376,7 @@ def test_close_and_context_manager(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_request_lines_are_logged(caplog: pytest.LogCaptureFixture) -> None:
-    """GET lines carry the path and query; a HEAD line names the bulk file."""
+    """This function checks that GET lines carry the path and query; a HEAD line names the bulk file."""
     session = FakeSession(
         FakeResponse(200, "a"),
         FakeResponse(200, headers={"Last-Modified": "Wed, 02 Dec 2026 09:48:42 GMT"}),
@@ -391,7 +391,7 @@ def test_request_lines_are_logged(caplog: pytest.LogCaptureFixture) -> None:
 
 
 def test_head_waits_on_bulk_throttle_and_is_retried(sleeps: list[float]) -> None:
-    """A HEAD goes to the bulk host's budget and is retried after a 503."""
+    """This function checks that a HEAD goes to the bulk host's budget and is retried after a 503."""
     session = FakeSession(
         FakeResponse(503, "busy"),
         FakeResponse(200, headers={"Last-Modified": "Wed, 02 Dec 2026 09:48:42 GMT"}),
@@ -407,7 +407,7 @@ def test_head_waits_on_bulk_throttle_and_is_retried(sleeps: list[float]) -> None
 
 
 def test_bulk_host_budget_keeps_its_key() -> None:
-    """The bulk host's budget is shared under ``data.bis.org``, as before."""
+    """This function checks that the bulk host's budget is shared under ``data.bis.org``, as before."""
     bis = BIS()
     bulk = bis._throttle_for(f"{BULK_URL}/WS_CBPOL_csv_col.zip")
     assert bulk._state is Throttle(key="data.bis.org")._state
@@ -419,14 +419,14 @@ def test_bulk_host_budget_keeps_its_key() -> None:
 
 
 def test_transport_error_is_raised_as_its_type() -> None:
-    """A dropped connection, once retries are spent, keeps its requests type."""
+    """This function checks that a dropped connection, once retries are spent, keeps its requests type."""
     session = WrapkitSession(requests.ConnectionError("down"))
     with pytest.raises(requests.ConnectionError, match="down"):
         BIS(session=session, max_retries=0)._request("data/X/Y")
 
 
 def test_no_data_is_empty() -> None:
-    """A 404 'No data' is empty with missing_ok, an error without."""
+    """This function checks that a 404 'No data' is empty with missing_ok, an error without."""
     nothing = _load("no_data.xml")
     session = FakeSession(FakeResponse(404, nothing), FakeResponse(404, nothing))
     bis = _session_client(session)
@@ -438,7 +438,7 @@ def test_no_data_is_empty() -> None:
 
 
 def test_http_errors_are_short() -> None:
-    """Error answers become one short line, with advice where it helps."""
+    """This function checks that error answers become one short line, with advice where it helps."""
     session = FakeSession(
         FakeResponse(404, _load("no_dataflow.xml")),
         FakeResponse(429, "Too Many Requests"),
@@ -463,7 +463,7 @@ def test_http_errors_are_short() -> None:
 
 
 def test_html_403_is_blocked() -> None:
-    """A 403 HTML page is a block, raised at once; an XML 403 is not."""
+    """This function checks that a 403 HTML page is a block, raised at once; an XML 403 is not."""
     session = FakeSession(FakeResponse(403, "<html>Just a moment...</html>"))
     with pytest.raises(BlockedError, match="limiting this IP address"):
         _session_client(session)._request("data/X/Y")
@@ -478,7 +478,7 @@ def test_html_403_is_blocked() -> None:
 
 
 def test_server_errors_are_retried_but_429_is_not(sleeps: list[float]) -> None:
-    """A 503 is retried (each attempt throttled); a 429 is raised at once."""
+    """This function checks that a 503 is retried (each attempt throttled); a 429 is raised at once."""
     session = FakeSession(FakeResponse(503, "busy"), FakeResponse(200, "ok"))
     assert _session_client(session)._request("data/X/Y") == "ok"
     assert len(session.calls) == 2
@@ -489,7 +489,7 @@ def test_server_errors_are_retried_but_429_is_not(sleeps: list[float]) -> None:
 
 
 def test_rate_limit_default_and_ceiling() -> None:
-    """One a second by default; slower is kept, faster raises."""
+    """This function checks the rate: one a second by default; slower is kept, faster raises."""
     assert BIS_LIMIT.requests_per_second == 1
     assert BIS_LIMIT.interval == pytest.approx(1.0)
     assert "no published limit" in BIS_LIMIT.source
@@ -506,12 +506,12 @@ def test_rate_limit_default_and_ceiling() -> None:
 
 @pytest.mark.parametrize("rate", [None, 0])
 def test_rate_limit_cannot_be_disabled(rate: float | None) -> None:
-    """``None`` and ``0`` mean the limit's rate, not "no throttle"."""
+    """This function checks that ``None`` and ``0`` mean the limit's rate, not "no throttle"."""
     assert BIS(requests_per_second=rate)._throttle.interval == pytest.approx(1.0)
 
 
 def test_every_request_waits_on_shared_throttle(sleeps: list[float]) -> None:
-    """Every API request waits; clients share one budget per host."""
+    """This function checks that every API request waits; clients share one budget per host."""
     first = FakeSession(FakeResponse(200, "a"))
     second = FakeSession(FakeResponse(200, "b"), FakeResponse(200, "c"))
     assert _session_client(first)._request("dataflow/BIS/all/latest") == "a"
@@ -524,7 +524,7 @@ def test_every_request_waits_on_shared_throttle(sleeps: list[float]) -> None:
 
 
 def test_hosts_have_separate_budgets(sleeps: list[float]) -> None:
-    """The bulk host's first request does not wait behind the API's."""
+    """This function checks that the bulk host's first request does not wait behind the API's."""
     session = FakeSession(
         FakeResponse(200, "a"),
         FakeResponse(200, headers={"Last-Modified": "Wed, 02 Dec 2026 09:48:42 GMT"}),
@@ -536,7 +536,7 @@ def test_hosts_have_separate_budgets(sleeps: list[float]) -> None:
 
 
 def test_bulk_host_budget_is_shared_by_clients(sleeps: list[float]) -> None:
-    """Two clients share the bulk host's budget: the second request waits."""
+    """This function checks that two clients share the bulk host's budget: the second request waits."""
     stamp = {"Last-Modified": "Wed, 02 Dec 2026 09:48:42 GMT"}
     _session_client(FakeSession(FakeResponse(200, headers=stamp))).last_updated(
         "WS_CBPOL"
@@ -552,7 +552,7 @@ def test_bulk_host_budget_is_shared_by_clients(sleeps: list[float]) -> None:
 # Bulk files and update times
 # --------------------------------------------------------------------------- #
 def test_last_updated() -> None:
-    """The bulk file's Last-Modified header, as UTC; HEAD, nothing downloaded."""
+    """This function checks that last_updated reads the bulk file's Last-Modified header as UTC, by HEAD, downloading nothing."""
     session = FakeSession(
         FakeResponse(200, headers={"Last-Modified": "Wed, 02 Dec 2026 09:48:42 GMT"}),
         FakeResponse(200),
@@ -571,7 +571,7 @@ def test_last_updated() -> None:
 
 
 def test_bulk_to_memory() -> None:
-    """Without a path, the zip comes back as bytes."""
+    """This function checks that without a path, the zip comes back as bytes."""
     session = FakeSession(FakeResponse(200, _ZIP))
     body = _session_client(session).bulk("WS_CBPOL", "csv_col")
     assert body == _ZIP
@@ -580,7 +580,7 @@ def test_bulk_to_memory() -> None:
 
 
 def test_bulk_to_path(tmp_path: Path) -> None:
-    """With a path, the zip is streamed there; a folder gets the file's name."""
+    """This function checks that with a path, the zip is streamed there; a folder gets the file's name."""
     session = FakeSession(FakeResponse(200, _ZIP), FakeResponse(200, _ZIP))
     bis = _session_client(session)
     written = bis.bulk("WS_EER", "sdmx_edi", path=tmp_path / "eer.zip")
@@ -593,7 +593,7 @@ def test_bulk_to_path(tmp_path: Path) -> None:
 
 
 def test_bulk_errors(tmp_path: Path) -> None:
-    """Bad formats, missing files and non-zip answers are errors; no partial file."""
+    """This function checks that bad formats, missing files and non-zip answers are errors; no partial file."""
     bis = _session_client(FakeSession())
     with pytest.raises(ValueError, match="is not a bulk format"):
         bis.bulk("WS_CBPOL", "xlsx")
@@ -619,7 +619,7 @@ def test_bulk_errors(tmp_path: Path) -> None:
 # Writers and incremental updates
 # --------------------------------------------------------------------------- #
 def test_writers(client: BIS, tmp_path: Path) -> None:
-    """CSV, Excel, Parquet and JSON."""
+    """This function checks the CSV, Excel, Parquet and JSON writers."""
     assert client.to_csv(tmp_path / "a.csv", CBPOL, KEY).exists()
     assert client.to_excel(tmp_path / "a.xlsx", CBPOL, KEY, tidy=True).exists()
     assert client.to_parquet(tmp_path / "a.parquet", CBPOL, KEY, wide=True).exists()
@@ -629,7 +629,7 @@ def test_writers(client: BIS, tmp_path: Path) -> None:
 
 
 def test_new_observations(client: BIS, fake: FakeBis, tmp_path: Path) -> None:
-    """Only new and revised rows come back."""
+    """This function checks that only new and revised rows come back."""
     prior = client.data(CBPOL, KEY)
     assert client.new_observations(prior, CBPOL, KEY).empty
     fake.revised = True
@@ -645,7 +645,7 @@ def test_new_observations(client: BIS, fake: FakeBis, tmp_path: Path) -> None:
 
 
 def test_update_csv_lookback(client: BIS, fake: FakeBis, tmp_path: Path) -> None:
-    """Create, then re-fetch a look-back window and upsert."""
+    """This function checks that update_csv creates, then re-fetches a look-back window and upserts."""
     path = tmp_path / "policy.csv"
     assert len(client.update_csv(path, CBPOL, KEY, start="2026-07")) == 10
     assert fake.data_calls()[-1][1]["startPeriod"] == "2026-07"
@@ -663,7 +663,7 @@ def test_update_csv_lookback(client: BIS, fake: FakeBis, tmp_path: Path) -> None
 
 
 def test_update_csv_tidy_and_errors(client: BIS, tmp_path: Path) -> None:
-    """Tidy extracts; shape mismatches; empty answers; bad look-backs."""
+    """This function checks tidy extracts, shape mismatches, empty answers and bad look-backs."""
     path = tmp_path / "tidy.csv"
     assert len(client.update_csv(path, CBPOL, KEY, tidy=True)) == 10
     assert client.update_csv(path, CBPOL, KEY, tidy=True).empty

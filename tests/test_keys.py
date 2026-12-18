@@ -1,17 +1,17 @@
-"""Tests for :mod:`pybis.keys`."""
+"""This module tests :mod:`pybis.keys`."""
 
-from __future__ import annotations
+from __future__ import annotations  # For postponed evaluation of annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING  # For imports needed only by the type checker
 
-import numpy as np
-import pytest
+import numpy as np  # For a numpy integer code
+import pytest  # For raises
 
 from pybis import (
-    build_key,
-    keys,
+    build_key,  # For the key builder under test
+    keys,  # For the flow and key helpers under test
 )
-from tests.fakes import _DIMS, CBPOL
+from tests.fakes import _DIMS, CBPOL  # For the policy-rate dimensions and dataflow
 
 if TYPE_CHECKING:
     pass
@@ -21,7 +21,7 @@ if TYPE_CHECKING:
 # Dataflows and keys
 # --------------------------------------------------------------------------- #
 def test_flow_references() -> None:
-    """Bare ids belong to BIS; AGENCY,ID and AGENCY,ID,VERSION; case is kept."""
+    """This function checks that bare ids belong to BIS, that AGENCY,ID and AGENCY,ID,VERSION parse, and that case is kept."""
     bare = keys._flow("WS_CBPOL")
     assert bare == keys._Flow("BIS", "WS_CBPOL", None)
     assert bare.text() == CBPOL
@@ -37,7 +37,7 @@ def test_flow_references() -> None:
 
 
 def test_build_key() -> None:
-    """Keys follow the dimension order; missing dimensions are wildcards."""
+    """This function checks that keys follow the dimension order; missing dimensions are wildcards."""
     assert build_key(_DIMS, {"ref_area": ["US", "GB"], "Freq": "M"}) == "M.US+GB"
     assert build_key(_DIMS, {"ref_area": "US", "freq": None}) == ".US"
     assert build_key(["A", "B"], {"a": 5, "b": np.int64(7)}) == "5.7"
@@ -47,7 +47,7 @@ def test_build_key() -> None:
 
 
 def test_key_text() -> None:
-    """Key strings lose blanks; 'all' means every series; bad characters fail."""
+    """This function checks that key strings lose blanks; 'all' means every series; bad characters fail."""
     assert keys._key_text(" M.US ") == "M.US"
     assert keys._key_text("") == "all"
     assert keys._key_text("ALL") == "all"

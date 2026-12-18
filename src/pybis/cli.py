@@ -1,5 +1,5 @@
 """
-Command-line interface: the ``pybis-client`` console script and ``python -m pybis``.
+This module provides the command-line interface: the ``pybis-client`` console script and ``python -m pybis``.
 
 A small :class:`_Cli` facade over :class:`~pybis.client.BIS` that
 `python-fire <https://github.com/google/python-fire>`_ turns into subcommands.
@@ -12,27 +12,32 @@ Command line:
     pybis-client update-csv policy.csv WS_CBPOL M.US+GB --tidy
 """
 
-from __future__ import annotations
+from __future__ import annotations  # For postponed evaluation of annotations
 
-import io  # Reconfigures redirected output to UTF-8.
-import sys  # The standard streams.
-from typing import TYPE_CHECKING
+import io  # For switching redirected output to UTF-8
+import sys  # For the standard streams
+from typing import TYPE_CHECKING  # For imports needed only by the type checker
 
-import requests  # HTTP client for the BIS web services.
+import requests  # For the network errors the CLI reports
 
 # Shared plumbing of the wrappers (logging, retries, frames, CLI).
-from wrapkit.cli import as_text, resolve_out, run, set_parse_fns
-from wrapkit.io import write_frame
-from wrapkit.log import configure_logging
+from wrapkit.cli import (
+    as_text,  # For passing periods on as text
+    resolve_out,  # For routing bare filenames into outputs/
+    run,  # For running a Fire command with error handling
+    set_parse_fns,  # For keeping raw arguments as text
+)
+from wrapkit.io import write_frame  # For writing frames to files
+from wrapkit.log import configure_logging  # For the CLI's log handlers
 
-from pybis.client import BIS, _bulk_flow, _log
-from pybis.frames import _KEY, _PERIOD, _VALUE
-from pybis.incremental import _LOOKBACK_DAYS
+from pybis.client import BIS, _bulk_flow, _log  # For the client, bulk names and logger
+from pybis.frames import _KEY, _PERIOD, _VALUE  # For the long frame's main columns
+from pybis.incremental import _LOOKBACK_DAYS  # For the default look-back
 
 if TYPE_CHECKING:
-    import pandas as pd
+    import pandas as pd  # For the frame type
 
-    from pybis.structure import Availability
+    from pybis.structure import Availability  # For the availability type
 
 
 # Columns the CLI prints for the long shape, when present.
@@ -53,7 +58,7 @@ _CLI_HANDLER_FLAG = "_pybis_cli_handler"
 
 def _main_columns(frame: pd.DataFrame) -> list[str]:
     """
-    Pick the columns the CLI prints for a long frame.
+    This function picks the columns the CLI prints for a long frame.
 
     Args:
         frame (pd.DataFrame): A long frame.
@@ -89,7 +94,7 @@ _RAW_TEXT_ARGS = (
 
 def _dims(value: str | None) -> dict[str, str] | None:
     """
-    Parse the CLI's ``--dims`` argument.
+    This function parses the CLI's ``--dims`` argument.
 
     Args:
         value (str | None): ``FREQ=M;REF_AREA=US+GB``.
@@ -116,7 +121,7 @@ def _dims(value: str | None) -> dict[str, str] | None:
 
 def _availability_text(avail: Availability) -> str:
     """
-    Render an :class:`Availability` for the CLI.
+    This function renders an :class:`Availability` for the CLI.
 
     Args:
         avail (Availability): The availability.
@@ -137,7 +142,7 @@ def _availability_text(avail: Availability) -> str:
 
 class _Cli:
     """
-    Command-line facade over :class:`BIS`, exposed through python-fire.
+    This class is a command-line facade over :class:`BIS`, exposed through python-fire.
 
     Each method becomes a subcommand. Tables are returned as text; with
     ``--out`` the result is written instead (the suffix picks CSV, Excel,
@@ -150,7 +155,7 @@ class _Cli:
 
     def __init__(self, log_level: str = "WARNING", log_file: str | None = None) -> None:
         """
-        Set up CLI logging and a default :class:`BIS` client.
+        This method sets up CLI logging and a default :class:`BIS` client.
 
         Tests replace ``BIS`` with a client fed by a fake service.
 
@@ -172,7 +177,7 @@ class _Cli:
     @staticmethod
     def _show(frame: pd.DataFrame, out: str | None, *, long: bool = False) -> str:
         """
-        Render a frame as text, or write it to ``out``.
+        This method renders a frame as text, or writes it to ``out``.
 
         Args:
             frame (pd.DataFrame): The result.
@@ -194,7 +199,7 @@ class _Cli:
 
     def dataflows(self, search: str | None = None, out: str | None = None) -> str:
         """
-        List the BIS's dataflows.
+        This method lists the BIS's dataflows.
 
         Args:
             search (str | None): Text to look for in the agency, id or name.
@@ -207,7 +212,7 @@ class _Cli:
 
     def dimensions(self, flow: str) -> str:
         """
-        Describe a dataflow's key dimensions.
+        This method describes a dataflow's key dimensions.
 
         Args:
             flow (str): The dataflow.
@@ -227,7 +232,7 @@ class _Cli:
         all_codes: bool = False,
     ) -> str:
         """
-        List the codes of a dimension or coded attribute.
+        This method lists the codes of a dimension or coded attribute.
 
         Args:
             flow (str): The dataflow.
@@ -245,7 +250,7 @@ class _Cli:
 
     def build_key(self, flow: str, dims: str | None = None) -> str:
         """
-        Build a series key from dimension values.
+        This method builds a series key from dimension values.
 
         Args:
             flow (str): The dataflow.
@@ -260,7 +265,7 @@ class _Cli:
         self, flow: str, key: str | None = None, dims: str | None = None
     ) -> str:
         """
-        Show what a dataflow, or a key of it, holds.
+        This method shows what a dataflow, or a key of it, holds.
 
         Args:
             flow (str): The dataflow.
@@ -276,7 +281,7 @@ class _Cli:
 
     def last_updated(self, flow: str) -> str:
         """
-        Show when the Data Portal last rebuilt a dataflow's bulk file.
+        This method shows when the Data Portal last rebuilt a dataflow's bulk file.
 
         Args:
             flow (str): The dataflow.
@@ -289,7 +294,7 @@ class _Cli:
 
     def bulk(self, flow: str, fmt: str = "csv_flat", out: str | None = None) -> str:
         """
-        Download a dataflow's bulk zip file.
+        This method downloads a dataflow's bulk zip file.
 
         Args:
             flow (str): The dataflow.
@@ -321,7 +326,7 @@ class _Cli:
         no_labels: bool = False,
     ) -> str:
         """
-        Fetch data and print them or write them to ``out``.
+        This method fetches data and prints them or writes them to ``out``.
 
         Args:
             flow (str): The dataflow.
@@ -361,7 +366,7 @@ class _Cli:
         no_labels: bool = False,
     ) -> str:
         """
-        Incrementally update a CSV and report the row count.
+        This method incrementally updates a CSV and reports the row count.
 
         Args:
             path (str): CSV to create or update; a bare name goes to ``outputs/``.
@@ -394,7 +399,7 @@ set_parse_fns(_Cli, dict.fromkeys(_RAW_TEXT_ARGS, str))
 
 def main() -> None:
     """
-    Run the Fire-generated command-line interface.
+    This function runs the Fire-generated command-line interface.
 
     An expected error (bad key, period or argument type, unknown dimension,
     missing output folder, HTTP failure) prints a concise ``Error: ...``
@@ -418,7 +423,7 @@ def main() -> None:
 
 def _utf8_pipes() -> None:
     """
-    Write UTF-8 to stdout and stderr when they are pipes or files.
+    This function writes UTF-8 to stdout and stderr when they are pipes or files.
 
     On Windows, Python writes to a pipe or a file in the ANSI code page
     (cp1252), so text outside it piped to another program or redirected to a
@@ -434,7 +439,7 @@ def _utf8_pipes() -> None:
 
 def cli() -> None:
     """
-    Run the ``pybis-client`` console script (and ``python -m pybis``).
+    This function runs the ``pybis-client`` console script (and ``python -m pybis``).
 
     The console-script wrapper passes the entry point's return value to
     ``sys.exit``; this returns ``None``, so a successful command exits 0
