@@ -1,16 +1,16 @@
-"""Reading SDMX-JSON structure messages: dimensions, codes and availability (no HTTP)."""
+"""This module reads SDMX-JSON structure messages: dimensions, codes and availability (no HTTP)."""
 
-from __future__ import annotations
+from __future__ import annotations  # For postponed evaluation of annotations
 
-import json  # Structure messages are SDMX-JSON.
-import re  # Validates keys, flows and period labels.
-from collections.abc import Mapping  # Keys and code lists.
-from typing import Any, NamedTuple
+import json  # For decoding structure messages
+import re  # For splitting SDMX URNs
+from collections.abc import Mapping  # For the JSON item type
+from typing import Any, NamedTuple  # For JSON values and the structure tuples
 
-import pandas as pd  # The tabular data type returned throughout.
+import pandas as pd  # For the dataflow list frame
 
-from pybis.exceptions import BISError
-from pybis.keys import _AGENCY, _Flow
+from pybis.exceptions import BISError  # For the malformed-message error
+from pybis.keys import _AGENCY, _Flow  # For the default agency and the flow type
 
 # An SDMX URN: ``...=AGENCY:ID(VERSION)``, then ``.ITEM`` for a concept.
 _URN = re.compile(r"=([^:=]+):([^(]+)\(([^)]*)\)(?:\.(.+))?$")
@@ -20,7 +20,7 @@ _URN = re.compile(r"=([^:=]+):([^(]+)\(([^)]*)\)(?:\.(.+))?$")
 # Structure messages (SDMX-JSON)
 # --------------------------------------------------------------------------- #
 class _Component(NamedTuple):
-    """A dimension or attribute of a data structure."""
+    """This class is a dimension or attribute of a data structure."""
 
     id: str
     position: int | None
@@ -30,7 +30,7 @@ class _Component(NamedTuple):
 
 class Availability(NamedTuple):
     """
-    What a dataflow (or a key of it) holds, from an "actual" content constraint.
+    This class records what a dataflow (or a key of it) holds, from an "actual" content constraint.
 
     Attributes:
         flow (str): The dataflow, ``BIS,ID``.
@@ -46,7 +46,7 @@ class Availability(NamedTuple):
 
 
 class _Structure(NamedTuple):
-    """The parts of a dataflow's structure message this package uses."""
+    """This class holds the parts of a dataflow's structure message this package uses."""
 
     flow: _Flow
     name: str
@@ -58,7 +58,7 @@ class _Structure(NamedTuple):
 
 def _json(text: str) -> dict[str, Any]:
     """
-    Parse a structure message and return its ``data`` part.
+    This function parses a structure message and returns its ``data`` part.
 
     Args:
         text (str): The SDMX-JSON document.
@@ -85,7 +85,7 @@ def _json(text: str) -> dict[str, Any]:
 
 def _urn(urn: object) -> tuple[str, str, str, str]:
     """
-    Split an SDMX URN.
+    This function splits an SDMX URN.
 
     Args:
         urn (object): Such as ``urn:...Codelist=BIS:CL_FREQ(1.0)`` or
@@ -103,7 +103,7 @@ def _urn(urn: object) -> tuple[str, str, str, str]:
 
 def _name(item: Mapping[str, Any]) -> str:
     """
-    Return an item's English name (or its name, or its id).
+    This function returns an item's English name (or its name, or its id).
 
     Args:
         item (Mapping[str, Any]): A dataflow, concept, codelist or code.
@@ -121,7 +121,7 @@ def _name(item: Mapping[str, Any]) -> str:
 
 def _parse_dataflows(text: str) -> pd.DataFrame:
     """
-    Read the dataflow list.
+    This function reads the dataflow list.
 
     Args:
         text (str): A ``dataflow/BIS/all/latest`` structure message (stubs
@@ -146,7 +146,7 @@ def _parse_dataflows(text: str) -> pd.DataFrame:
 
 def _component(item: Mapping[str, Any]) -> _Component:
     """
-    Read a dimension or attribute definition.
+    This function reads a dimension or attribute definition.
 
     Args:
         item (Mapping[str, Any]): A dimension or attribute object.
@@ -169,7 +169,7 @@ def _component(item: Mapping[str, Any]) -> _Component:
 
 def _availability(constraint: Mapping[str, Any]) -> Availability:
     """
-    Read an "actual" content constraint.
+    This function reads an "actual" content constraint.
 
     Args:
         constraint (Mapping[str, Any]): A content constraint of type actual.
@@ -202,7 +202,7 @@ def _availability(constraint: Mapping[str, Any]) -> Availability:
 
 def _actual_constraint(data: Mapping[str, Any]) -> Mapping[str, Any] | None:
     """
-    Pick the "actual" content constraint of a structure message.
+    This function picks the "actual" content constraint of a structure message.
 
     Args:
         data (Mapping[str, Any]): A structure message's ``data`` object.
@@ -221,7 +221,7 @@ def _actual_constraint(data: Mapping[str, Any]) -> Mapping[str, Any] | None:
 
 def _concepts(data: Mapping[str, Any]) -> dict[tuple[str, str], str]:
     """
-    Read the concept names of a structure message.
+    This function reads the concept names of a structure message.
 
     Args:
         data (Mapping[str, Any]): The message's ``data`` object.
@@ -238,7 +238,7 @@ def _concepts(data: Mapping[str, Any]) -> dict[tuple[str, str], str]:
 
 def _codelists(data: Mapping[str, Any]) -> dict[tuple[str, str, str], dict[str, str]]:
     """
-    Read the code lists of a structure message.
+    This function reads the code lists of a structure message.
 
     Args:
         data (Mapping[str, Any]): The message's ``data`` object.
@@ -259,7 +259,7 @@ def _codelists(data: Mapping[str, Any]) -> dict[tuple[str, str, str], dict[str, 
 
 def _parse_structure(text: str, flow: _Flow) -> _Structure:
     """
-    Read a dataflow's structure message (with ``references=descendants``).
+    This function reads a dataflow's structure message (with ``references=descendants``).
 
     Code lists are keyed by agency, id and version, because one message can
     hold two versions of a list.
@@ -309,7 +309,7 @@ def _parse_structure(text: str, flow: _Flow) -> _Structure:
 
 def _concept_name(spec: _Structure, component: _Component) -> str:
     """
-    Return a component's concept name.
+    This function returns a component's concept name.
 
     Args:
         spec (_Structure): The structure.
@@ -326,7 +326,7 @@ def _concept_name(spec: _Structure, component: _Component) -> str:
 
 def _find_component(spec: _Structure, name: str) -> _Component:
     """
-    Find a dimension or attribute by id, ignoring case.
+    This function finds a dimension or attribute by id, ignoring case.
 
     Args:
         spec (_Structure): The structure.
@@ -349,7 +349,7 @@ def _find_component(spec: _Structure, name: str) -> _Component:
 
 def _check_codes(spec: _Structure, key: str) -> None:
     """
-    Check every code of a key against its dimension's code list.
+    This function checks every code of a key against its dimension's code list.
 
     Args:
         spec (_Structure): The structure.

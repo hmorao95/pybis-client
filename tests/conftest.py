@@ -1,19 +1,19 @@
-"""Shared pytest fixtures."""
+"""This module provides shared pytest fixtures."""
 
-from __future__ import annotations
+from __future__ import annotations  # For postponed evaluation of annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any  # For type-only imports and loose CLI values
 
-import pytest
-from wrapkit.testing import cli_logger_fixture
+import pytest  # For fixtures and monkeypatching
+from wrapkit.testing import cli_logger_fixture  # For closing the CLI's log handlers
 
-from pybis import BIS
-from pybis import cli as cli_module
-from pybis import client as client_module
-from tests.fakes import FakeBis
+from pybis import BIS  # For the client fixture
+from pybis import cli as cli_module  # For patching the CLI's client
+from pybis import client as client_module  # For the structure media type
+from tests.fakes import FakeBis  # For the fake service
 
 if TYPE_CHECKING:
-    from pathlib import Path
+    from pathlib import Path  # For the working directory type
 
 # wrapkit's fixtures: fresh throttles, recorded sleeps, CLI logger reset.
 pytest_plugins = ["wrapkit.testing"]
@@ -22,7 +22,7 @@ pytest_plugins = ["wrapkit.testing"]
 @pytest.fixture(autouse=True)
 def sleeps(wrapkit_fresh_throttles: None, wrapkit_sleeps: list[float]) -> list[float]:
     """
-    Record wrapkit's sleeps instead of sleeping, on a fresh request budget.
+    This function records wrapkit's sleeps instead of sleeping, on a fresh request budget.
 
     Every client shares one throttle state per key, so the state is cleared
     for each test; the throttle then spaces requests by recorded sleeps (the
@@ -45,13 +45,13 @@ _close_cli_log_handlers = cli_logger_fixture("pybis", cli_module._CLI_HANDLER_FL
 
 @pytest.fixture
 def fake() -> FakeBis:
-    """The fake service behind the ``client`` fixture."""
+    """This function returns the fake service behind the ``client`` fixture."""
     return FakeBis()
 
 
 @pytest.fixture
 def client(monkeypatch: pytest.MonkeyPatch, fake: FakeBis) -> BIS:
-    """A client answered by the fake service."""
+    """This function returns a client answered by the fake service."""
     monkeypatch.setattr(
         BIS,
         "_request",
@@ -64,7 +64,7 @@ def client(monkeypatch: pytest.MonkeyPatch, fake: FakeBis) -> BIS:
 
 @pytest.fixture
 def cli(client: BIS, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Any:
-    """The CLI class, building the fake-backed client, run from ``tmp_path``."""
+    """This function returns the CLI class, building the fake-backed client, run from ``tmp_path``."""
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(cli_module, "BIS", lambda: client)
     return cli_module._Cli

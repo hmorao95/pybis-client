@@ -1,23 +1,34 @@
-"""Incremental CSV updates: the look-back window, shape checks and the upsert (no HTTP)."""
+"""This module handles incremental CSV updates: the look-back window, shape checks and the upsert (no HTTP)."""
 
-from __future__ import annotations
+from __future__ import annotations  # For postponed evaluation of annotations
 
-import numbers  # Accepts numpy integers where ints are.
-from typing import TYPE_CHECKING
+import numbers  # For accepting numpy integers as days
+from typing import TYPE_CHECKING  # For imports needed only by the type checker
 
-import pandas as pd  # The tabular data type returned throughout.
+import pandas as pd  # For reading stored CSVs and their dates
 
 # Shared plumbing of the wrappers (logging, retries, frames, CLI).
-from wrapkit.incremental import read_existing, select_new, upsert
-from wrapkit.io import write_frame
-from wrapkit.log import package_logger
+from wrapkit.incremental import (
+    read_existing,  # For reading the stored CSV
+    select_new,  # For picking new and revised rows
+    upsert,  # For merging fresh rows over held ones
+)
+from wrapkit.io import write_frame  # For writing the updated CSV
+from wrapkit.log import package_logger  # For the package logger
 
-from pybis.frames import _DATE, _KEY, _LABEL, _PERIOD, _VALUE, _dimension_columns
+from pybis.frames import (
+    _DATE,  # For the date column name
+    _KEY,  # For the key column name
+    _LABEL,  # For the label column suffix
+    _PERIOD,  # For the period column name
+    _VALUE,  # For the value column name
+    _dimension_columns,  # For a frame's dimension columns
+)
 
 if TYPE_CHECKING:
-    import datetime as dt
-    from collections.abc import Sequence
-    from pathlib import Path
+    import datetime as dt  # For the look-back start type
+    from collections.abc import Sequence  # For the value columns type
+    from pathlib import Path  # For the stored CSV path type
 
 
 # The package logger (shared with the client).
@@ -34,7 +45,7 @@ _LOOKBACK_DAYS = 730
 
 def _lookback_start(path: Path, days: int, *, tidy: bool) -> dt.date | None:
     """
-    Return where a look-back re-fetch of a stored extract starts.
+    This function returns where a look-back re-fetch of a stored extract starts.
 
     Each series' last stored date is found (by ``key`` in the long shape, by
     the dimensions in the tidy one); the earliest of them, less ``days``, is
@@ -73,7 +84,7 @@ def _lookback_start(path: Path, days: int, *, tidy: bool) -> dt.date | None:
 
 def _apply_update(path: Path, fresh: pd.DataFrame, *, tidy: bool) -> pd.DataFrame:
     """
-    Merge fetched rows into a stored CSV extract.
+    This function merges fetched rows into a stored CSV extract.
 
     Args:
         path (Path): The stored CSV (it exists and is not empty).
@@ -103,7 +114,7 @@ def _apply_update(path: Path, fresh: pd.DataFrame, *, tidy: bool) -> pd.DataFram
 
 def _key_value(fresh: pd.DataFrame, *, tidy: bool) -> tuple[list[str], list[str]]:
     """
-    Return the key and compared columns of an extract.
+    This function returns the key and compared columns of an extract.
 
     Args:
         fresh (pd.DataFrame): A freshly fetched frame.
@@ -122,7 +133,7 @@ def _key_value(fresh: pd.DataFrame, *, tidy: bool) -> tuple[list[str], list[str]
 
 def _numeric(values: Sequence[str]) -> list[str]:
     """
-    Return the value columns to parse as numbers when reading a stored CSV.
+    This function returns the value columns to parse as numbers when reading a stored CSV.
 
     Args:
         values (Sequence[str]): The compared value columns.
@@ -135,7 +146,7 @@ def _numeric(values: Sequence[str]) -> list[str]:
 
 def _checked(prior: pd.DataFrame, path: str | Path, *, tidy: bool) -> pd.DataFrame:
     """
-    Check that a stored extract has the shape being updated.
+    This function checks that a stored extract has the shape being updated.
 
     Args:
         prior (pd.DataFrame): The stored rows.

@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org).
 
 ### Changed
 
+- Every import carries a comment on what the module uses it for, and every
+  docstring summary starts with "This module", "This class", "This method" or
+  "This function".
 - The bulk host's budget is declared as an entry of wrapkit 0.9's
   `rate_limits` table (`https://data.bis.org/`, chosen by each request's URL)
   instead of a throttle built in the constructor and passed to each bulk

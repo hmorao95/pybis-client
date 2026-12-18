@@ -1,17 +1,17 @@
-"""Tests for :mod:`pybis.__main__` (``python -m pybis``)."""
+"""This module tests :mod:`pybis.__main__` (``python -m pybis``)."""
 
-from __future__ import annotations
+from __future__ import annotations  # For postponed evaluation of annotations
 
-import runpy
-import sys
+import runpy  # For running the package as a script
+import sys  # For patching the command-line arguments
 
-import pytest
+import pytest  # For monkeypatching, output capture and raises
 
 
 def test_python_m_runs_the_cli(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """``python -m pybis`` runs the same CLI as the console script."""
+    """This function checks that ``python -m pybis`` runs the same CLI as the console script."""
     monkeypatch.setattr(sys, "argv", ["pybis-client", "--help"])
     with pytest.raises(SystemExit) as excinfo:
         runpy.run_module("pybis", run_name="__main__")

@@ -1,24 +1,24 @@
-"""Tests for :mod:`pybis.frames`."""
+"""This module tests :mod:`pybis.frames`."""
 
-from __future__ import annotations
+from __future__ import annotations  # For postponed evaluation of annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING  # For imports needed only by the type checker
 
-import pandas as pd
-import pytest
+import pandas as pd  # For frames, NA and timestamps
+import pytest  # For raises
 
 from pybis import (
-    BISError,
-    frames,
+    BISError,  # For the not-SDMX-CSV error
+    frames,  # For the frame helpers under test
 )
-from tests.fakes import _load
+from tests.fakes import _load  # For reading a fixture
 
 if TYPE_CHECKING:
     pass
 
 
 def test_spread_attributes_edge_cases() -> None:
-    """Rows without dimensions fill everything; empty attribute rows do nothing."""
+    """This function checks that rows without dimensions fill everything; empty attribute rows do nothing."""
     frame = pd.DataFrame(
         {"freq": ["M", None, "M"], "time_period": ["2024-01", None, None],
          "obs_value": ["1", None, None], "unit": [None, "X", None],
@@ -31,7 +31,7 @@ def test_spread_attributes_edge_cases() -> None:
 
 
 def test_unit_label() -> None:
-    """The unit with UNIT_MULT folded in."""
+    """This function checks the unit with UNIT_MULT folded in."""
     assert frames._unit_label("US dollar", "0") == "US dollar"
     assert frames._unit_label("US dollar", float("nan")) == "US dollar"
     assert frames._unit_label("US dollar", "9") == "US dollar billions"
@@ -40,7 +40,7 @@ def test_unit_label() -> None:
 
 
 def test_tidy_without_unit_columns() -> None:
-    """A frame without unit columns gets an empty unit."""
+    """This function checks that a frame without unit columns gets an empty unit."""
     frame = pd.DataFrame(
         {"key": ["A"], "ref_area": ["A"], "time_period": ["2024"],
          "date": [pd.Timestamp("2024-01-01")], "obs_value": [1.0]}
@@ -50,7 +50,7 @@ def test_tidy_without_unit_columns() -> None:
 
 
 def test_csv_header() -> None:
-    """Label columns are told apart; a body that is not SDMX-CSV is an error."""
+    """This function checks that label columns are told apart; a body that is not SDMX-CSV is an error."""
     names, dims, labels = frames._columns(
         ["STRUCTURE", "STRUCTURE_ID", "STRUCTURE_NAME", "ACTION", "FREQ",
          "Frequency", "CATEGORY", "CATEGORY", "TIME_PERIOD", "OBS_VALUE",
