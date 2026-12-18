@@ -22,10 +22,10 @@ Layout:
   - `__init__.py` re-exports the public names and defines `__version__`.
   - `client.py`: the `BIS` client, a subclass of wrapkit's `BaseClient`
     (which brings the session, `close` and `with`, the User-Agent, the
-    timeout, the retries and the API's throttle), with the BIS's own parts
+    timeout, the retries and the throttles), with the BIS's own parts
     declared as settings and hooks (`_check`, `_announce`), the bulk host's
-    throttle, the limit and the HTTP helpers; the only module that makes
-    HTTP requests.
+    entry in `rate_limits`, the limit and the HTTP helpers; the only module
+    that makes HTTP requests.
   - `exceptions.py`: `BISError`, `BlockedError` (and wrapkit's
     `RateLimitError`, re-exported).
   - `keys.py`: dataflow references, `KeySpec` and `build_key`.
@@ -48,7 +48,7 @@ Layout:
 - `outputs/`: default destination for CLI extracts (contents gitignored).
 
 Shared plumbing comes from [`wrapkit`](https://github.com/hmorao95/wrapkit),
-a PyPI dependency (`wrapkit>=0.8,<0.9`): the client base class
+a PyPI dependency (`wrapkit>=0.9,<0.10`): the client base class
 (`wrapkit.client.BaseClient`); the package logger and CLI log handlers;
 retries, the throttle and the User-Agent; the tidy frame and
 polars conversion; the incremental helpers; the file writer, the Fire
@@ -195,9 +195,11 @@ RESTful 2.1.0 specification.
   `EM`). Service errors are `BISError` (a `RuntimeError`).
 - **HTTP**: every API request goes through `BIS._request`; every bulk-host
   request through `BIS._bulk_get` or `BIS._bulk_head`. All three call
-  `BaseClient._send` (the bulk ones with `throttle=self._bulk_throttle`), which
-  waits on the throttle, retries (`_RETRY_POLICY`: 5xx and dropped connections,
-  never 429, HEAD included) and runs `BIS._check`: an HTML 403 is
+  `BaseClient._send`, which waits on the throttle its URL picks (the bulk
+  host's is its `rate_limits` entry, `https://data.bis.org/`, key
+  `data.bis.org`; every other URL the API's, key `stats.bis.org`), retries
+  (`_RETRY_POLICY`: 5xx and dropped connections, never 429, HEAD included)
+  and runs `BIS._check`: an HTML 403 is
   `BlockedError`, any other error but a 404 is `BISError`. Each caller reads
   its own 404: "no data" (`missing_ok`), an unknown dataflow, a missing bulk
   file. `_request` decodes the body itself (UTF-8, no byte-order mark;

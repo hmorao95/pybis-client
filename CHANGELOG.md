@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org).
 
 ### Changed
 
+- The bulk host's budget is declared as an entry of wrapkit 0.9's
+  `rate_limits` table (`https://data.bis.org/`, chosen by each request's URL)
+  instead of a throttle built in the constructor and passed to each bulk
+  request. Its limit, its throttle key (`data.bis.org`, shared by every
+  client in the process) and the caller's slower `requests_per_second` are
+  unchanged; the throttle is now built on the first bulk request.
+- Require wrapkit 0.9 (`wrapkit>=0.9,<0.10`).
 - Require wrapkit 0.8 (`wrapkit>=0.8,<0.9`).
 - `BIS` is built on wrapkit's `BaseClient` (`wrapkit.client`), which now
   provides the session handling, the User-Agent, the timeout, the retries and

@@ -12,8 +12,8 @@ Client (``pybis.client``)
    :undoc-members:
    :show-inheritance:
    :exclude-members: distribution, project_url, default_base_url,
-      default_timeout, rate_limit, throttle_key, retry_policy, logger,
-      error_class, response_encoding, force_user_agent
+      default_timeout, rate_limit, throttle_key, rate_limits, retry_policy,
+      logger, error_class, response_encoding, force_user_agent
 
 .. autoclass:: pybis.structure.Availability
 
