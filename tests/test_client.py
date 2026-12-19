@@ -20,6 +20,7 @@ import polars as pl  # For checking polars results
 import pytest  # For monkeypatching, log capture, approx and raises
 import requests  # For connection errors and session types
 from wrapkit.http import Throttle  # For the shared throttle state
+from wrapkit.incremental import SchemaChangeError  # For the column-change error
 from wrapkit.testing import FakeResponse as WrapkitResponse  # For wrapkit's answers
 from wrapkit.testing import FakeSession as WrapkitSession  # For wrapkit's fake session
 
@@ -679,3 +680,29 @@ def test_update_csv_tidy_and_errors(client: BIS, tmp_path: Path) -> None:
     assert client.update_csv(empty, CBPOL, "M.ZZ").empty
     assert not empty.exists()
     assert client.update_csv(path, CBPOL, "M.ZZ", tidy=True).empty
+
+
+def test_update_csv_refuses_other_columns(client: BIS, tmp_path: Path) -> None:
+    """This function checks that a stored file with other columns raises and is left as it is."""
+    path = tmp_path / "policy.csv"
+    client.update_csv(path, CBPOL, KEY, start="2026-07")
+    written = path.read_bytes()
+    with pytest.raises(SchemaChangeError, match="lack"):
+        client.update_csv(path, CBPOL, KEY, start="2026-07", labels=False)
+    assert path.read_bytes() == written
+
+
+def test_update_csv_sorted_and_reproducible(
+    client: BIS, fake: FakeBis, tmp_path: Path
+) -> None:
+    """This function checks that the file is sorted by key and date and rewritten with the same bytes."""
+    path = tmp_path / "policy.csv"
+    client.update_csv(path, CBPOL, KEY, start="2026-07")
+    stored = pd.read_csv(path, dtype=str)
+    assert stored.equals(stored.sort_values(["key", "date"]).reset_index(drop=True))
+    fake.revised = True
+    client.update_csv(path, CBPOL, KEY, start="2026-07")
+    other = tmp_path / "other.csv"
+    client.update_csv(other, CBPOL, KEY, start="2026-07")
+    assert other.read_bytes() == path.read_bytes()
+    assert b"\r\n" not in path.read_bytes()
