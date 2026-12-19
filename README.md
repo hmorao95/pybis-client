@@ -2,11 +2,11 @@
 *This project is independent and not affiliated with or endorsed by the Bank for International Settlements (BIS).*
 *It was built to make research data extraction from the Bank for International Settlements (BIS) less burdensome and more reproducible: every request is rate-limited and logged.*
 
-[![PyPI](https://img.shields.io/pypi/v/pybis-client.svg)](https://pypi.org/project/pybis-client/)
-[![Downloads](https://static.pepy.tech/badge/pybis-client/month)](https://pepy.tech/projects/pybis-client)
-[![GitHub release](https://img.shields.io/github/v/release/hmorao95/pybis-client)](https://github.com/hmorao95/pybis-client/releases)
 [![CI](https://github.com/hmorao95/pybis-client/actions/workflows/ci.yml/badge.svg)](https://github.com/hmorao95/pybis-client/actions/workflows/ci.yml)
 [![Docs](https://github.com/hmorao95/pybis-client/actions/workflows/docs.yml/badge.svg)](https://github.com/hmorao95/pybis-client/actions/workflows/docs.yml)
+[![PyPI](https://img.shields.io/pypi/v/pybis-client.svg)](https://pypi.org/project/pybis-client/)
+[![GitHub release](https://img.shields.io/github/v/release/hmorao95/pybis-client)](https://github.com/hmorao95/pybis-client/releases)
+[![Downloads](https://static.pepy.tech/badge/pybis-client/month)](https://pepy.tech/projects/pybis-client)
 [![Python](https://img.shields.io/badge/python-3.12%2B-blue.svg)](https://www.python.org/downloads/)
 [![uv](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/uv/main/assets/badge/v0.json)](https://github.com/astral-sh/uv)
 [![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
@@ -57,11 +57,21 @@ No API key is needed.
 Install it from PyPI (Python 3.12 or newer).
 
 ```bash
-uv add pybis-client        # or: pip install pybis-client
-uv add "pybis-client[polars]"        # polars output; or: pip install "pybis-client[polars]"
+pip install pybis-client      # or: uv add pybis-client
+pip install "pybis-client[polars]"      # polars output; or: uv add "pybis-client[polars]"
 ```
 
 The import name is `pybis` and the command is `pybis-client`.
+
+To work on the code instead, you need [git](https://git-scm.com/downloads) and
+[uv](https://docs.astral.sh/uv/):
+
+```bash
+git clone https://github.com/hmorao95/pybis-client.git
+cd pybis-client
+uv sync
+```
+
 In a uv project, run it with `uv run` (with pip, drop that prefix):
 
 ```bash
@@ -420,7 +430,7 @@ Full quality gate (mirrors CI):
 
 ```bash
 uv run ruff check . && uv run ruff format --check .
-uv run codespell src tests README.md CHANGELOG.md
+uv run codespell src tests docs README.md CHANGELOG.md
 uv run deptry src
 uv run interrogate -c pyproject.toml src tests   # docstring coverage >= 95%
 uv run mypy
@@ -431,6 +441,20 @@ uv run --group docs sphinx-build -W --keep-going -b html docs docs/_build/html
 
 In a clone, `uv sync` uses Python 3.12, set in `.python-version` (uv downloads
 it if needed). Python 3.12 is the minimum supported version.
+
+## Documentation
+
+A Sphinx documentation site lives under `docs/`: installation, a usage guide,
+the package layout, the API reference generated from the docstrings and the
+changelog. CI builds it on every push and pull request
+([Docs workflow](https://github.com/hmorao95/pybis-client/actions/workflows/docs.yml),
+warnings are errors) and publishes it to
+<https://hmorao95.github.io/pybis-client/> from `main`. To build it locally:
+
+```bash
+uv sync --group docs
+uv run sphinx-build -W --keep-going -b html docs docs/_build/html
+```
 
 ## Citation
 

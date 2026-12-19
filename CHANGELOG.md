@@ -7,68 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
-### Changed
+## [0.1.0] - 2026-12-19
 
-- Require wrapkit 0.11 (`wrapkit>=0.11,<0.12`). Every answer the client receives is now recorded with its time and hashes, the client can record and replay snapshots, and files written through `wrapkit.io.write_frame` are now the same bytes on every run and OS (CSV with `\n` line endings).
-- Every import carries a comment on what the module uses it for, and every
-  docstring summary starts with "This module", "This class", "This method" or
-  "This function".
-- The bulk host's budget is declared as an entry of wrapkit 0.9's
-  `rate_limits` table (`https://data.bis.org/`, chosen by each request's URL)
-  instead of a throttle built in the constructor and passed to each bulk
-  request. Its limit, its throttle key (`data.bis.org`, shared by every
-  client in the process) and the caller's slower `requests_per_second` are
-  unchanged; the throttle is now built on the first bulk request.
-- Require wrapkit 0.9 (`wrapkit>=0.9,<0.10`).
-- Require wrapkit 0.8 (`wrapkit>=0.8,<0.9`).
-- `BIS` is built on wrapkit's `BaseClient` (`wrapkit.client`), which now
-  provides the session handling, the User-Agent, the timeout, the retries and
-  the API's throttle; the bulk host keeps its own throttle, passed per
-  request. The BIS's error handling is the `_check` hook (an HTML 403 is
-  `BlockedError`, a 404 is read by each caller as before). No cache folder is
-  passed, so nothing is stored on disk. The constructor, methods, return
-  values, exceptions and their messages, the limits, `repr` and the CLI are
-  unchanged. Small differences:
-  - `BIS` can be used as a context manager and has `close()`, which closes a
-    session the client created; `session` is now a read-only property, and
-    the client gains `base_url`, `user_agent` and `retries` attributes;
-  - a caller's session that still has requests' stock User-Agent
-    (`python-requests/...`) now sends the client's instead; a session with
-    its own User-Agent keeps it, as before;
-  - the User-Agent names the installed version (`pybis-client/0.1.0`, was
-    `pybis-client/0.1`);
-  - the HEAD request of `last_updated` is retried after a 5xx answer or a
-    dropped connection, like every other request (it was sent once);
-  - a bulk download is logged at DEBUG as `GET <file>` before it is sent;
-  - a connection error is re-raised as the same `requests` exception type,
-    without the original chained to it.
-- Require wrapkit 0.7 (`wrapkit>=0.7,<0.8`).
-- Require wrapkit 0.6 (`wrapkit>=0.6,<0.7`), whose `write_frame`
-  refuses Excel output to a `.xls` name instead of writing an `.xlsx`
-  workbook under it.
-- Code moved to the standard wrapper layout: `core.py` is split into `client.py` (`BIS` and the limit), `exceptions.py` (`BISError`, `BlockedError`), `keys.py` (dataflows, `KeySpec`, `build_key`), `periods.py` (`parse_period`), `structure.py` (structure messages, `Availability`), `frames.py` (the long, wide and tidy shapes), `incremental.py` (`update_csv` helpers) and `cli.py` (the Fire CLI). The console script now targets `pybis.cli:cli`, and `pybis.__version__` gives the version. Public imports from `pybis` and the `pybis-client` command are unchanged.
-- Renamed to `pybis-client` (was `bis-api`): the PyPI distribution and the repository (and the console command, where it carried the old name). The import package is unchanged.
-- Published to PyPI as `pybis-client`; wrapkit now comes from PyPI.
-- Maintenance: pre-commit hooks are pinned to commit SHAs and also check
-  `pyproject.toml`, `uv.lock` and the GitHub workflows; `.editorconfig`, a
-  pull-request template and "Writing for human readers" and "Code review"
-  sections in `AGENTS.md` are added. No change to the package.
-
-### Security
-
-- GitHub Actions are pinned to commit SHAs, checkouts no longer keep the
-  token, workflows get a read-only token by default (the Pages deploy job
-  alone can write), and Dependabot waits seven days before proposing a
-  new release.
-- wrapkit is now required at `>=0.5,<0.6` (was `>=0.4,<0.5`, locked at
-  0.4.0) for its security fixes. Excel output (`to_excel`, `--out` with
-  an `.xlsx` file) stores API text that starts with `=`, in cells and
-  column names, as text instead of a live formula that ran when the file
-  was opened. A CLI error outside the expected ones prints its traceback
-  masked like the log and exits 1, instead of reaching Python's own
-  handler.
-
-## [0.1.0] - 2026-12-05
+The first release on PyPI (`pip install pybis-client`).
 
 ### Added
 
@@ -109,6 +50,75 @@ and this project adheres to [Semantic Versioning](https://semver.org).
   Sphinx docs.
 - Requires Python 3.12 or later (3.10 reached end of life in October 2026);
   the lock carries soupsieve 4.x (security fixes).
+
+### Changed
+
+- This is the first release on PyPI. Publishing a GitHub release now uploads
+  the package to PyPI as `pybis-client` (`publish.yml`, Trusted Publishing,
+  only for a published release, from its tag, with no manual trigger). The
+  docs are published to <https://hmorao95.github.io/pybis-client/> from
+  `main` (`docs.yml`), instead of only being built in CI. CI runs the tests
+  on Python 3.12 and 3.13 (the classifiers claim both) and spell-checks
+  `docs/` too (`ci.yml`). The README and docs install from PyPI with
+  `pip install pybis-client` (or `uv add pybis-client`).
+- Require wrapkit 0.11 (`wrapkit>=0.11,<0.12`). Every answer the client receives is now recorded with its time and hashes, the client can record and replay snapshots, and files written through `wrapkit.io.write_frame` are now the same bytes on every run and OS (CSV with `\n` line endings).
+- Every import carries a comment on what the module uses it for, and every
+  docstring summary starts with "This module", "This class", "This method" or
+  "This function".
+- The bulk host's budget is declared as an entry of wrapkit 0.9's
+  `rate_limits` table (`https://data.bis.org/`, chosen by each request's URL)
+  instead of a throttle built in the constructor and passed to each bulk
+  request. Its limit, its throttle key (`data.bis.org`, shared by every
+  client in the process) and the caller's slower `requests_per_second` are
+  unchanged; the throttle is now built on the first bulk request.
+- Require wrapkit 0.9 (`wrapkit>=0.9,<0.10`).
+- Require wrapkit 0.8 (`wrapkit>=0.8,<0.9`).
+- `BIS` is built on wrapkit's `BaseClient` (`wrapkit.client`), which now
+  provides the session handling, the User-Agent, the timeout, the retries and
+  the API's throttle; the bulk host keeps its own throttle, passed per
+  request. The BIS's error handling is the `_check` hook (an HTML 403 is
+  `BlockedError`, a 404 is read by each caller as before). No cache folder is
+  passed, so nothing is stored on disk. The constructor, methods, return
+  values, exceptions and their messages, the limits, `repr` and the CLI are
+  unchanged. Small differences:
+  - `BIS` can be used as a context manager and has `close()`, which closes a
+    session the client created; `session` is now a read-only property, and
+    the client gains `base_url`, `user_agent` and `retries` attributes;
+  - a caller's session that still has requests' stock User-Agent
+    (`python-requests/...`) now sends the client's instead; a session with
+    its own User-Agent keeps it, as before;
+  - the User-Agent names the installed version (`pybis-client/0.1.0`, was
+    `pybis-client/0.1`);
+  - the HEAD request of `last_updated` is retried after a 5xx answer or a
+    dropped connection, like every other request (it was sent once);
+  - a bulk download is logged at DEBUG as `GET <file>` before it is sent;
+  - a connection error is re-raised as the same `requests` exception type,
+    without the original chained to it.
+- Require wrapkit 0.7 (`wrapkit>=0.7,<0.8`).
+- Require wrapkit 0.6 (`wrapkit>=0.6,<0.7`), whose `write_frame`
+  refuses Excel output to a `.xls` name instead of writing an `.xlsx`
+  workbook under it.
+- Code moved to the standard wrapper layout: `core.py` is split into `client.py` (`BIS` and the limit), `exceptions.py` (`BISError`, `BlockedError`), `keys.py` (dataflows, `KeySpec`, `build_key`), `periods.py` (`parse_period`), `structure.py` (structure messages, `Availability`), `frames.py` (the long, wide and tidy shapes), `incremental.py` (`update_csv` helpers) and `cli.py` (the Fire CLI). The console script now targets `pybis.cli:cli`, and `pybis.__version__` gives the version. Public imports from `pybis` and the `pybis-client` command are unchanged.
+- Renamed to `pybis-client` (was `bis-api`): the PyPI distribution and the repository (and the console command, where it carried the old name). The import package is unchanged.
+- wrapkit now comes from PyPI.
+- Maintenance: pre-commit hooks are pinned to commit SHAs and also check
+  `pyproject.toml`, `uv.lock` and the GitHub workflows; `.editorconfig`, a
+  pull-request template and "Writing for human readers" and "Code review"
+  sections in `AGENTS.md` are added. No change to the package.
+
+### Security
+
+- GitHub Actions are pinned to commit SHAs, checkouts no longer keep the
+  token, workflows get a read-only token by default (the Pages deploy job
+  alone can write), and Dependabot waits seven days before proposing a
+  new release.
+- wrapkit is now required at `>=0.5,<0.6` (was `>=0.4,<0.5`, locked at
+  0.4.0) for its security fixes. Excel output (`to_excel`, `--out` with
+  an `.xlsx` file) stores API text that starts with `=`, in cells and
+  column names, as text instead of a live formula that ran when the file
+  was opened. A CLI error outside the expected ones prints its traceback
+  masked like the log and exits 1, instead of reaching Python's own
+  handler.
 
 [Unreleased]: https://github.com/hmorao95/pybis-client/compare/v0.1.0...HEAD
 [0.1.0]: https://github.com/hmorao95/pybis-client/releases/tag/v0.1.0
