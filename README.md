@@ -245,6 +245,10 @@ rates' `csv_flat` is a 4 MB zip of a 480 MB CSV. Read the zip with
   yourself, or a larger `lookback_days` for older revisions.
 - Rows are upserted on the series key and date (in the tidy shape, the
   dimensions and date). A file with nothing to change is left untouched.
+- The update is wrapkit's `update_frame`: the file is sorted by the key and
+  has the same bytes on every run. Use the same shape and `labels` setting on
+  every run: a stored file with other columns raises
+  `wrapkit.incremental.SchemaChangeError` instead of mixing rows.
 
 Each run is one data request. To save it, check `last_updated()` first and
 run the update only when the dataflow changed since your last run:
