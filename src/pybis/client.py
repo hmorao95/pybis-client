@@ -1395,7 +1395,8 @@ class BIS(BaseClient):
         if left := _left_behind(prior, fresh, moved, tidy=tidy):
             _log.warning(
                 "%d stored rows of %s are not in the BIS's answer and stay in the "
-                "old unit. Delete them from the file to end this warning.",
+                "old unit. If an end left them out, update once without it; "
+                "otherwise delete them from the file to end this warning.",
                 len(left), _names(sorted(set(left))),
             )  # fmt: skip
         return fresh

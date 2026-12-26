@@ -853,6 +853,22 @@ def test_rebased_rows_the_service_no_longer_sends_are_reported(
     assert "5 stored rows of A.US" in caplog.text
 
 
+def test_rebased_rows_after_a_chosen_end_are_repaired_without_it(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """This function checks that rows which an end leaves in the old unit are reported, and repaired later."""
+    flow = FakeFlow(_COLUMNS, _years("US", 2000, 2025), _NAMES)
+    client = _flow_client(monkeypatch, flow)
+    path = tmp_path / "index.csv"
+    client.update_csv(path, _INDEX, "A.US")
+    flow.rows = _years("US", 2000, 2025, "882")
+    client.update_csv(path, _INDEX, "A.US", end="2024")
+    assert "1 stored rows of A.US" in caplog.text
+    assert "update once without it" in caplog.text
+    client.update_csv(path, _INDEX, "A.US")
+    assert set(pd.read_csv(path)["unit_measure"]) == {882}
+
+
 def test_update_csv_reads_two_full_years_across_a_29_february(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
