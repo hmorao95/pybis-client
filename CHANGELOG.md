@@ -56,6 +56,9 @@ All of these faults are in version 0.1.0.
 - On the command line, a key together with `--dims` is an error, and so is a
   dimension named twice in `--dims`. The key, or the first of the two values,
   was dropped without a message.
+  **Files to fetch again:** those written by such a command (`--out`,
+  `update-csv`). They hold only the series that `--dims` asked for, with the
+  last of the two values.
 
 ### Changed
 
