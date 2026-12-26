@@ -50,6 +50,9 @@ All of these faults are in version 0.1.0.
   series, with the usual warning. For a dataflow of three dimensions the address
   was sent without the dataflow, so the query could not work, and for one of two
   dimensions without the key.
+- On the command line, a key together with `--dims` is an error, and so is a
+  dimension named twice in `--dims`. The key, or the first of the two values,
+  was dropped without a message.
 
 ### Changed
 

@@ -125,6 +125,23 @@ def test_dims_parsing() -> None:
     }
     with pytest.raises(ValueError, match="DIMENSION=CODE pairs"):
         cli_module._dims("REF_AREA")
+    with pytest.raises(ValueError, match=r"REF_AREA twice.*REF_AREA=US\+GB\."):
+        cli_module._dims("FREQ=M;REF_AREA=US; ref_area = GB")
+
+
+@pytest.mark.parametrize(
+    "command",
+    [["data", CBPOL], ["availability", CBPOL], ["update-csv", "policy.csv", CBPOL]],
+)
+def test_a_key_and_dims_are_not_combined(
+    cli: Any, fake: FakeBis, command: list[str]
+) -> None:
+    """This function checks that a key given together with --dims is refused, not dropped."""
+    with pytest.raises(ValueError, match="a key or --dims, not both"):
+        fire.Fire(cli, command=[*command, KEY, "--dims", "ref_area=JP"])
+    assert not fake.calls
+    fire.Fire(cli, command=[*command, "--dims", "freq=M;ref_area=US+GB"])
+    assert KEY in fake.calls[-1][0]
 
 
 def test_main_turns_errors_into_exit_code(

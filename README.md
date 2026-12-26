@@ -361,11 +361,12 @@ uv run pybis-client bulk WS_EER --out eer_flat.zip
 uv run pybis-client update-csv policy.csv WS_CBPOL M.US+GB --start 2000-01 --tidy
 ```
 
-`--dims` takes `DIMENSION=CODE` pairs separated by `;`. Printed long frames
-show the key, period, value, status, unit and multiplier; `--out` writes
-every column and picks the format from the suffix (`.csv`, `.xlsx`,
-`.parquet`, `.json`). A failed command prints a one-line `Error: ...` and
-exits with code 1.
+`--dims` takes `DIMENSION=CODE` pairs separated by `;`, in place of a key (not
+together with one). Name each dimension once and join several codes with `+`:
+`ref_area=US+GB`. Printed long frames show the key, period, value, status, unit
+and multiplier; `--out` writes every column and picks the format from the
+suffix (`.csv`, `.xlsx`, `.parquet`, `.json`). A failed command prints a
+one-line `Error: ...` and exits with code 1.
 
 ## Logging
 

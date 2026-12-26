@@ -103,7 +103,7 @@ def _dims(value: str | None) -> dict[str, str] | None:
         dict[str, str] | None: Dimension id to its key part, or ``None``.
 
     Raises:
-        ValueError: If a pair has no ``=``.
+        ValueError: If a pair has no ``=``, or a dimension is named twice.
     """
     if value is None:
         return None
@@ -115,8 +115,40 @@ def _dims(value: str | None) -> dict[str, str] | None:
         if not sep:
             msg = f"--dims takes DIMENSION=CODE pairs separated by ';', got {part!r}."
             raise ValueError(msg)
-        pairs[name.strip()] = codes.strip()
+        name, codes = name.strip(), codes.strip()
+        given = {known.upper(): value for known, value in pairs.items()}
+        if (first := given.get(name.upper())) is not None:
+            msg = (
+                f"--dims names {name.upper()} twice; join several codes with '+': "
+                f"{name.upper()}={first}+{codes}."
+            )
+            raise ValueError(msg)
+        pairs[name] = codes
     return pairs
+
+
+def _asked_key(key: str | None, dims: str | None) -> str | dict[str, str] | None:
+    """
+    This function returns the key a command asks for, given as a string or by ``--dims``.
+
+    Args:
+        key (str | None): The key string.
+        dims (str | None): ``DIMENSION=CODE`` pairs separated by ``;``.
+
+    Returns:
+        str | dict[str, str] | None: The key, or ``None`` for every series.
+
+    Raises:
+        ValueError: If both are given.
+    """
+    if not dims:
+        return key
+    if key is not None:
+        msg = (
+            f"Give a key or --dims, not both: got the key {key!r} and --dims {dims!r}."
+        )
+        raise ValueError(msg)
+    return _dims(dims)
 
 
 def _availability_text(avail: Availability) -> str:
@@ -269,15 +301,13 @@ class _Cli:
 
         Args:
             flow (str): The dataflow.
-            key (str | None): A key string; or use ``--dims``.
+            key (str | None): A key string; or use ``--dims``, not both.
             dims (str | None): ``DIMENSION=CODE`` pairs separated by ``;``.
 
         Returns:
             str: Series count and codes with data.
         """
-        return _availability_text(
-            self._bis.availability(flow, _dims(dims) if dims else key)
-        )
+        return _availability_text(self._bis.availability(flow, _asked_key(key, dims)))
 
     def last_updated(self, flow: str) -> str:
         """
@@ -330,7 +360,7 @@ class _Cli:
 
         Args:
             flow (str): The dataflow.
-            key (str | None): The key string; or use ``--dims``.
+            key (str | None): The key string; or use ``--dims``, not both.
             start (str | None): Inclusive first period.
             end (str | None): Inclusive last period.
             dims (str | None): ``DIMENSION=CODE`` pairs separated by ``;``.
@@ -346,7 +376,7 @@ class _Cli:
             status line when ``out`` is used.
         """
         frame = self._bis.data(
-            flow, _dims(dims) if dims else key, as_text(start), as_text(end),
+            flow, _asked_key(key, dims), as_text(start), as_text(end),
             first_n=first_n, last_n=last_n, labels=not no_labels, wide=wide,
             tidy=tidy,
         )  # fmt: skip
@@ -371,7 +401,7 @@ class _Cli:
         Args:
             path (str): CSV to create or update; a bare name goes to ``outputs/``.
             flow (str): The dataflow.
-            key (str | None): The key string; or use ``--dims``.
+            key (str | None): The key string; or use ``--dims``, not both.
             start (str | None): Inclusive first period.
             end (str | None): Inclusive last period.
             dims (str | None): ``DIMENSION=CODE`` pairs separated by ``;``.
@@ -385,7 +415,7 @@ class _Cli:
         """
         path = resolve_out(path)
         changed = self._bis.update_csv(
-            path, flow, _dims(dims) if dims else key, start=as_text(start),
+            path, flow, _asked_key(key, dims), start=as_text(start),
             end=as_text(end), lookback_days=lookback_days, tidy=tidy,
             labels=not no_labels,
         )  # fmt: skip
