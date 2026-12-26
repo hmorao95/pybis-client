@@ -172,9 +172,23 @@ RESTful 2.1.0 specification.
     attached to `FREQ`) come as extra rows with empty `FREQ`, `TIME_PERIOD`
     and `OBS_VALUE`; `_spread_attributes` fills them into the matching
     observations and drops the rows.
+  - `WS_SPP` (property prices) has a dimension called `VALUE`, nominal or
+    real (seen in the header of its bulk file, 25 December 2026). The tidy
+    shape has a `value` of its own, so `_to_tidy` calls the dimension
+    `dim_value`.
+  - `A.GB.628` in `WS_LONG_CPI` begins in 1661, before nanosecond dates do
+    (`_days`).
+  - An index can move to another base year under the same key where
+    `UNIT_MEASURE` is an attribute: the effective exchange rates went from
+    `Index, 2010 = 100` to `Index, 2020 = 100` with the release of 19 January
+    2023 (dated by ALFRED's record of the releases).
   - `startPeriod`, `endPeriod`, `firstNObservations` and
     `lastNObservations` work. A key with too many parts was answered with
     data (the extra part ignored), so the client does not count parts.
+  - Not checked: whether a period that began before the day of `startPeriod`
+    is left out (the ECB's service leaves out the year 2023 for 2 January
+    2023). `_lookback_start` goes back by calendar years, so that it does not
+    matter.
 - **Bulk files:** `https://data.bis.org/static/bulk/{id}_{fmt}.zip`, with
   `fmt` in `csv_flat`, `csv_col`, `csv_row`, `sdmx-compact-2.1`,
   `sdmx-generic-2.1`, `sdmx_edi` (listed on

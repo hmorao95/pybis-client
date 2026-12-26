@@ -133,10 +133,11 @@ structure: one extra request the first time a client sees the dataflow.
 remembered by the client.
 
 In a key string an empty part is a wildcard and `+` joins alternatives:
-`M.US+GB`; `all` (or no key) asks for every series, which on a large
-dataflow is a big answer (the client logs a warning); use `bulk()` for
-whole dataflows. Codes are matched exactly; a mapping key is checked against
-the code lists, with a hint when only the case differs.
+`M.US+GB`; `all` (or no key, or a key of wildcards only) asks for every
+series, which on a large dataflow is a big answer (the client logs a
+warning); use `bulk()` for whole dataflows. Codes are matched exactly; a
+mapping key is checked against the code lists, with a hint when only the case
+differs.
 
 ## Data
 
@@ -152,6 +153,11 @@ the code lists, with a hint when only the case differs.
 | monthly | `2025-12` | 2025-12-01 |
 | weekly | `2026-W43` | 2026-10-19 (the ISO week's Monday) |
 | daily | `2026-11-03` | 2026-11-03 |
+
+The type of `date` is `datetime64[ns]`. Nanoseconds begin in September 1677,
+and the annual consumer prices of the United Kingdom (`A.GB.628` in
+`WS_LONG_CPI`) in 1661: an answer with such an early period has
+`datetime64[us]`.
 
 `start` and `end` take the same labels (or a `datetime.date`); both are
 inclusive, and a coarser label covers its whole period: `end="2025"` includes
@@ -187,7 +193,7 @@ use the BIS's ids in lower case:
 | `key` | the dimension codes joined by dots, `M.US` |
 | `freq`, `freq_label`, `ref_area`, ... | each dimension's code and label, as text |
 | `time_period` | the period label as published |
-| `date` | the period start (`datetime64[ns]`) |
+| `date` | the period start (`datetime64[ns]`; `datetime64[us]` with periods before 1677) |
 | `obs_value` | float |
 | `unit_measure`, `unit_measure_label`, `obs_status`, `title`, ... | each attribute's code and (for coded attributes) label, as text |
 
@@ -203,12 +209,16 @@ use the BIS's ids in lower case:
 
 | Column | Holds |
 |---|---|
-| `date` | the period start (`datetime64[ns]`) |
+| `date` | the period start (`datetime64[ns]`; `datetime64[us]` with periods before 1677) |
 | the key's dimensions | `freq`, `ref_area`, ... (string codes) |
 | `value` | float |
 | `unit` | the unit of measure with `UNIT_MULT` folded in, or `<NA>` |
 
 Rows are sorted by the dimensions, then date.
+
+The property prices `WS_SPP` have a dimension called `VALUE` (`N` nominal, `R`
+real). In the tidy shape it is the column `dim_value`, next to the `value` of
+the observation. The other shapes keep the BIS's name.
 
 ### Polars
 
@@ -241,17 +251,33 @@ rates' `csv_flat` is a 4 MB zip of a 480 MB CSV. Read the zip with
 - The first run writes the full extract (from `start`, if given).
 - Later runs re-fetch a look-back window. It starts `lookback_days` (730 by
   default) before the earliest of the series' last stored dates, so a series
-  that lags the others is re-read too. Pass `start` to choose the window
-  yourself, or a larger `lookback_days` for older revisions.
+  that lags the others is re-read too. Every 365 days are one calendar year, so
+  the default is two full years. Pass `start` to choose the window yourself, or
+  a larger `lookback_days` for older revisions.
+- A series that the file does not hold yet, such as a country the BIS added
+  under a wildcard, is fetched from the file's first stored date, with one more
+  request. So is a series that the BIS moved to another unit or base year under
+  the same key (`Index, 2010 = 100` to `Index, 2020 = 100`): the file then
+  holds the whole series in the new unit, and a warning in the log names it. If
+  you chose `start` yourself, it is kept, and a warning names the series it
+  cuts.
+- A new series is noticed by its values in the look-back window. One that ended
+  before the window is not, and nothing says so: after widening the key, run
+  once with the file's first date as `start`. For rows older than the file's
+  first date, run once with an earlier `start`.
 - Rows are upserted on the series key and date (in the tidy shape, the
   dimensions and date). A file with nothing to change is left untouched.
 - The update is wrapkit's `update_frame`: the file is sorted by the key and
   has the same bytes on every run. Use the same shape and `labels` setting on
   every run: a stored file with other columns raises
-  `wrapkit.incremental.SchemaChangeError` instead of mixing rows.
+  `wrapkit.incremental.SchemaChangeError` instead of mixing rows. So does a
+  tidy file, whose columns are the same with both settings, when its `unit`
+  holds names (`Per cent per year`) and the run gives codes (`368`), or the
+  other way round.
 
-Each run is one data request. To save it, check `last_updated()` first and
-run the update only when the dataflow changed since your last run:
+Each run is one data request, or two when series are read from the file's first
+date. To save it, check `last_updated()` first and run the update only when the
+dataflow changed since your last run:
 
 ```python
 last_run = pd.Timestamp("2026-11-01", tz="UTC")  # kept by your script
@@ -261,10 +287,13 @@ if bis.last_updated("WS_CBPOL") > last_run:
 
 `last_updated` reads the `Last-Modified` header of the dataflow's bulk file
 (one HEAD request, nothing downloaded): the Data Portal rebuilds the bulk
-files at each release, and the API itself gives no update time. It returns
-only the new or revised rows. Use the same key and filters on every run.
-`new_observations(existing, flow, key, ...)` returns that delta for a
-DataFrame or CSV path without writing anything.
+files at each release, and the API itself gives no update time.
+
+`update_csv` returns only the new or revised rows. Use the same key and filters
+on every run. `new_observations(existing, flow, key, ...)` returns that delta
+for a DataFrame or CSV path without writing anything. If you read the file
+with `pandas.read_csv` yourself, pass `keep_default_na=False`: otherwise
+pandas takes `NA`, the code of Namibia, for a missing value.
 
 ## Request limits
 
@@ -335,17 +364,19 @@ uv run pybis-client bulk WS_EER --out eer_flat.zip
 uv run pybis-client update-csv policy.csv WS_CBPOL M.US+GB --start 2000-01 --tidy
 ```
 
-`--dims` takes `DIMENSION=CODE` pairs separated by `;`. Printed long frames
-show the key, period, value, status, unit and multiplier; `--out` writes
-every column and picks the format from the suffix (`.csv`, `.xlsx`,
-`.parquet`, `.json`). A failed command prints a one-line `Error: ...` and
-exits with code 1.
+`--dims` takes `DIMENSION=CODE` pairs separated by `;`, in place of a key (not
+together with one). Name each dimension once and join several codes with `+`:
+`ref_area=US+GB`. Printed long frames show the key, period, value, status, unit
+and multiplier; `--out` writes every column and picks the format from the
+suffix (`.csv`, `.xlsx`, `.parquet`, `.json`). A failed command prints a
+one-line `Error: ...` and exits with code 1.
 
 ## Logging
 
 The library logs to the `pybis` logger and stays silent until you attach a
 handler. Requests and throttle sleeps go out at `DEBUG`; retries after a 5xx
-answer and requests for `all` at `WARNING`; one summary line per fetch,
+answer, requests for `all`, and series that an update finds in another unit or
+stores without their earlier rows at `WARNING`; one summary line per fetch,
 download, export or incremental update at `INFO`.
 
 ```python

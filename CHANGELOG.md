@@ -7,8 +7,74 @@ and this project adheres to [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed
+
+All of these faults are in version 0.1.0.
+
+- `update_csv` stores the whole history of a series that is new to the file.
+  When the BIS added a series under a wildcard key (or without a key), or when
+  a code was added to the key, the new series got the two-year look-back window
+  only, without a warning, and later runs did not complete it. It is now
+  fetched from the file's first stored date, with one more request. With a
+  `start` of your own, a warning names the series instead, in
+  `new_observations` too.
+  **Files to repair:** those kept with a wildcard key, without a key or with a
+  key that has grown, in which a series begins about two years before the run
+  that added it. Run `update_csv` once with `start` set to the file's first
+  date. The new version does not find these gaps by itself.
+- Property prices (`WS_SPP`) are available in the tidy shape. Every call with
+  `tidy=True` or `--tidy` stopped with "The column label 'value' is not
+  unique", because the dataflow has a dimension called `VALUE` (nominal or
+  real). In the tidy shape that dimension is now the column `dim_value`. No
+  file could be written, so none has to be fetched again.
+- Series that begin before September 1677 can be fetched, in every shape and
+  with `update_csv`. The annual consumer prices of the United Kingdom
+  (`A.GB.628` in `WS_LONG_CPI`, from 1661), and every query that included them,
+  stopped with "Out of bounds nanosecond timestamp". The `date` of such an
+  answer is `datetime64[us]`; all others stay `datetime64[ns]`. A file that was
+  fetched from 1678 to avoid the error can be completed with one run and
+  `start="1661"`.
+- `update_csv` no longer leaves one series on two base years. When the BIS moves
+  an index to another base year under the same key, as it did with the
+  effective exchange rates in January 2023 (from 2010 = 100 to 2020 = 100), the
+  rows before the look-back window kept the old base. A series whose unit has
+  changed is now fetched again from the file's first date, with one more
+  request, and a warning names it. No file of this package is known to be
+  affected: that change is older than its first version.
+- The look-back of `update_csv` goes back by calendar years: every 365 days are
+  one. It started one day late when it crossed a 29 February: on 2 January 2023
+  for annual data that end in 2025. If the BIS leaves out a period that began
+  before the day asked for, as the ECB does (this was not checked at the BIS),
+  the year 2023 was not read again; in quarterly and monthly data it was the
+  oldest quarter or month of the two years.
+  **Files to repair:** the next `update_csv` reads the year 2023 again in an
+  annual file that still ends in 2025. In other files updated across a 29
+  February one period can lack a revision: run `update_csv` once with an
+  earlier `start`, such as `start="2022"`.
+- A tidy file is not updated with the other `labels` setting: it then held unit
+  codes (`368`) in some rows and names (`Per cent per year`) in others, with the
+  values right. `update_csv` raises `SchemaChangeError`, as the README says.
+  **Files to fetch again:** tidy files that were updated with both settings.
+  They are refused with either one: delete them and run `update_csv` again.
+- A key of wildcards only, such as `..` or an empty mapping, asks for every
+  series, with the usual warning. For a dataflow of three dimensions the address
+  was sent without the dataflow, so the query could not work, and for one of two
+  dimensions without the key.
+- `new_observations` takes a stored extract read with `pandas.read_csv`. It
+  returned every row as revised, because pandas reads codes such as `368` as
+  numbers (or, with `dtype=str`, the values as text).
+- On the command line, a key together with `--dims` is an error, and so is a
+  dimension named twice in `--dims`. The key, or the first of the two values,
+  was dropped without a message.
+  **Files to fetch again:** those written by such a command (`--out`,
+  `update-csv`). They hold only the series that `--dims` asked for, with the
+  last of the two values.
+
 ### Changed
 
+- The lock file moves to wrapkit 0.11.8. Versions 0.11.0 to 0.11.6 could take
+  two text codes such as 12 and 12.0 for one when a stored file is updated. The
+  requirement `wrapkit>=0.11,<0.12` is unchanged.
 - `update_csv` now runs on wrapkit's shared update,
   `wrapkit.incremental.update_frame`, instead of chaining its steps here. What
   it adds, keeps and returns is unchanged, and so are the look-back window and

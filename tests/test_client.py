@@ -42,8 +42,10 @@ from tests.fakes import (
     KEY,  # For a series key
     MIXED,  # For a mixed-frequency key
     FakeBis,  # For the fake service type
+    FakeFlow,  # For a dataflow that applies the query
     FakeResponse,  # For canned answers
     FakeSession,  # For a fake session
+    _flow_client,  # For a client on such a dataflow
     _load,  # For reading fixtures
     _session_client,  # For a client on a fake session
 )
@@ -706,3 +708,358 @@ def test_update_csv_sorted_and_reproducible(
     client.update_csv(other, CBPOL, KEY, start="2026-07")
     assert other.read_bytes() == path.read_bytes()
     assert b"\r\n" not in path.read_bytes()
+
+
+# --------------------------------------------------------------------------- #
+# Made-up dataflows
+# --------------------------------------------------------------------------- #
+_INDEX = "BIS,WS_X"
+_COLUMNS = "FREQ,REF_AREA,TIME_PERIOD,OBS_VALUE,UNIT_MEASURE,UNIT_MULT"
+_NAMES = {
+    "628": "Index, 2010 = 100",
+    "882": "Index, 2020 = 100",
+    "368": "Per cent per year",
+}
+
+
+def _years(area: str, first: int, last: int, unit: str = "628") -> list[str]:
+    """This function returns made-up annual rows of one area; the later base is a fifth lower."""
+    factor = 0.8 if unit == "882" else 1.0
+    return [
+        f"A,{area},{y},{round((100 + y - 1990) * factor, 2)},{unit},0"
+        for y in range(first, last + 1)
+    ]
+
+
+# --------------------------------------------------------------------------- #
+# What an update reads again
+# --------------------------------------------------------------------------- #
+def _stored(path: Path, area: str) -> dict[int, float]:
+    """This function returns the stored values of one area by year."""
+    stored = pd.read_csv(path, keep_default_na=False)
+    mine = stored[stored["ref_area"].eq(area).to_numpy()]
+    value = "obs_value" if "obs_value" in stored.columns else "value"
+    years = mine["date"].str[:4].astype(int)
+    return dict(zip(years, mine[value].astype(float), strict=True))
+
+
+@pytest.mark.parametrize("tidy", [False, True])
+def test_update_csv_completes_a_new_series(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, *, tidy: bool
+) -> None:
+    """This function checks that a series new to the file is fetched from the file's first date."""
+    flow = FakeFlow(_COLUMNS, [*_years("US", 1995, 2024), *_years("GB", 1995, 2024)])
+    client = _flow_client(monkeypatch, flow)
+    path = tmp_path / "index.csv"
+    client.update_csv(path, _INDEX, "A.", tidy=tidy)
+    # The BIS adds Namibia (NA, a code and not a missing value) and a year.
+    flow.rows = [*_years("US", 1995, 2025), *_years("NA", 1990, 2025)]
+    changed = client.update_csv(path, _INDEX, "A.", tidy=tidy)
+    assert list(_stored(path, "NA")) == list(range(1995, 2026))
+    assert list(_stored(path, "GB")) == list(range(1995, 2025))
+    assert len(changed) == 32  # the new area, and one more year of an old one
+    assert flow.calls[-1] == ("A.NA", {"startPeriod": "1995-01-01"})
+    assert len(flow.calls) == 3
+    assert client.update_csv(path, _INDEX, "A.", tidy=tidy).empty
+    assert len(flow.calls) == 4  # nothing new: one request
+
+
+def test_update_csv_completes_a_new_series_the_service_does_not_repeat(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """This function checks that a new series which cannot be fetched alone is named in a warning."""
+    flow = FakeFlow(_COLUMNS, _years("US", 1995, 2024))
+    client = _flow_client(monkeypatch, flow)
+    path = tmp_path / "index.csv"
+    client.update_csv(path, _INDEX, tidy=True)
+    flow.rows += _years("GB", 1995, 2024)
+    answer = flow.request
+    monkeypatch.setattr(
+        flow,
+        "request",
+        lambda path, *a, **k: "" if path.endswith("A.GB") else answer(path, *a, **k),
+    )
+    client.update_csv(path, _INDEX, tidy=True)
+    assert min(_stored(path, "GB")) > 1995
+    assert "A.GB" in caplog.text
+    assert "start='1995-01-01'" in caplog.text
+
+
+def test_an_explicit_start_that_cuts_a_new_series_is_reported(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """This function checks that a chosen start is kept, with a warning that names the series it cuts."""
+    flow = FakeFlow(_COLUMNS, _years("US", 1995, 2024))
+    client = _flow_client(monkeypatch, flow)
+    path = tmp_path / "index.csv"
+    client.update_csv(path, _INDEX, "A.", tidy=True)
+    flow.rows += _years("GB", 1995, 2024)
+    new = client.new_observations(path, _INDEX, "A.", start="2023", tidy=True)
+    assert len(new) == 2
+    assert "A.GB" in caplog.text
+    caplog.clear()
+    client.update_csv(path, _INDEX, "A.", start="2023", tidy=True)
+    assert list(_stored(path, "GB")) == [2023, 2024]
+    assert len(flow.calls) == 3
+    assert "A.GB" in caplog.text
+    assert "start='1995-01-01'" in caplog.text
+    caplog.clear()
+    client.update_csv(path, _INDEX, "A.", start="1995", tidy=True)
+    assert list(_stored(path, "GB")) == list(range(1995, 2025))
+    assert not caplog.records
+
+
+@pytest.mark.parametrize("tidy", [False, True])
+def test_update_csv_reads_a_rebased_series_again(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+    *,
+    tidy: bool,
+) -> None:
+    """This function checks that a series moved to another base year is not stored half on each."""
+    rows = [*_years("US", 2000, 2024), *_years("GB", 2000, 2024)]
+    flow = FakeFlow(_COLUMNS, rows, _NAMES)
+    client = _flow_client(monkeypatch, flow)
+    path = tmp_path / "index.csv"
+    client.update_csv(path, _INDEX, "A.", tidy=tidy)
+    flow.rows = [*_years("US", 2000, 2025, "882"), *_years("GB", 2000, 2025)]
+    client.update_csv(path, _INDEX, "A.", tidy=tidy)
+    rebased = client.data(_INDEX, "A.US")["obs_value"].tolist()
+    assert list(_stored(path, "US").values()) == rebased
+    assert flow.calls[2] == ("A.US", {"startPeriod": "2000-01-01"})
+    assert "A.US" in caplog.text
+    assert "A.GB" not in caplog.text
+    caplog.clear()
+    # A start of the caller's own mixes the bases with a warning; the next
+    # ordinary run repairs the file.
+    flow.rows = _years("GB", 2000, 2025, "882")
+    client.update_csv(path, _INDEX, "A.GB", tidy=tidy, start="2024")
+    assert "A.GB" in caplog.text
+    client.update_csv(path, _INDEX, "A.GB", tidy=tidy)
+    assert _stored(path, "GB") == _stored(path, "US")
+
+
+def test_rebased_rows_the_service_no_longer_sends_are_reported(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """This function checks that rows which only the old base had are counted in a warning."""
+    flow = FakeFlow(_COLUMNS, _years("US", 2000, 2024), _NAMES)
+    client = _flow_client(monkeypatch, flow)
+    path = tmp_path / "index.csv"
+    client.update_csv(path, _INDEX)
+    flow.rows = _years("US", 2005, 2025, "882")
+    client.update_csv(path, _INDEX)
+    assert "5 stored rows of A.US" in caplog.text
+
+
+def test_rebased_rows_after_a_chosen_end_are_repaired_without_it(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """This function checks that rows which an end leaves in the old unit are reported, and repaired later."""
+    flow = FakeFlow(_COLUMNS, _years("US", 2000, 2025), _NAMES)
+    client = _flow_client(monkeypatch, flow)
+    path = tmp_path / "index.csv"
+    client.update_csv(path, _INDEX, "A.US")
+    flow.rows = _years("US", 2000, 2025, "882")
+    client.update_csv(path, _INDEX, "A.US", end="2024")
+    assert "1 stored rows of A.US" in caplog.text
+    assert "update once without it" in caplog.text
+    client.update_csv(path, _INDEX, "A.US")
+    assert set(pd.read_csv(path)["unit_measure"]) == {882}
+
+
+def test_update_csv_reads_two_full_years_across_a_29_february(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """This function checks that a revised year is stored when the two years hold a leap day."""
+    flow = FakeFlow(_COLUMNS, _years("US", 2000, 2025), _NAMES)
+    client = _flow_client(monkeypatch, flow)
+    path = tmp_path / "index.csv"
+    client.update_csv(path, _INDEX, "A.US")
+    flow.rows = [r.replace("A,US,2023,133.0", "A,US,2023,150") for r in flow.rows]
+    client.update_csv(path, _INDEX, "A.US")
+    assert flow.calls[-1][1] == {"startPeriod": "2023-01-01"}
+    assert _stored(path, "US")[2023] == 150
+
+
+def test_ordinary_revisions_stay_one_request(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """This function checks that revised values alone do not make update_csv read a series again."""
+    flow = FakeFlow(_COLUMNS, _years("US", 2000, 2024), _NAMES)
+    client = _flow_client(monkeypatch, flow)
+    path = tmp_path / "index.csv"
+    client.update_csv(path, _INDEX, "A.US", tidy=True)
+    flow.rows = [*flow.rows[:-1], "A,US,2024,150,628,0"]
+    assert len(client.update_csv(path, _INDEX, "A.US", tidy=True)) == 1
+    assert len(flow.calls) == 2
+    assert not caplog.records
+
+
+@pytest.mark.parametrize("labels", [False, True])
+def test_update_csv_refuses_the_other_labels_setting_in_a_tidy_file(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, *, labels: bool
+) -> None:
+    """This function checks that a tidy file does not get unit codes in some rows and names in others."""
+    rows = [*_years("US", 2000, 2024, "368"), "A,GB,2024,1,USD,9"]
+    names = {**_NAMES, "USD": "US dollar"}
+    client = _flow_client(monkeypatch, FakeFlow(_COLUMNS, rows, names))
+    path = tmp_path / "index.csv"
+    client.update_csv(path, _INDEX, "A.US", tidy=True, labels=labels)
+    written = path.read_bytes()
+    with pytest.raises(SchemaChangeError, match=f"Use labels={labels}"):
+        client.update_csv(path, _INDEX, "A.US", tidy=True, labels=not labels)
+    with pytest.raises(SchemaChangeError, match="'368'"):
+        client.update_csv(
+            path, _INDEX, "A.US", tidy=True, labels=not labels, start="2024"
+        )
+    assert path.read_bytes() == written
+    # A file that already holds both is refused with either setting.
+    other = client.data(_INDEX, "A.US", start="2023", tidy=True, labels=not labels)
+    mixed = pd.concat([pd.read_csv(path, dtype=str).iloc[:-2], other.astype(str)])
+    mixed.to_csv(path, index=False)
+    for setting in (True, False):
+        with pytest.raises(SchemaChangeError, match="delete the file"):
+            client.update_csv(path, _INDEX, "A.US", tidy=True, labels=setting)
+    # A multiplier follows a code (USD billions) as it follows a name.
+    money = tmp_path / "money.csv"
+    client.update_csv(money, _INDEX, "A.GB", tidy=True, labels=labels)
+    with pytest.raises(SchemaChangeError, match="'USD billions'"):
+        client.update_csv(money, _INDEX, "A.GB", tidy=True, labels=not labels)
+    assert client.update_csv(money, _INDEX, "A.GB", tidy=True, labels=labels).empty
+
+
+# --------------------------------------------------------------------------- #
+# A dimension called VALUE, and days before 1677
+# --------------------------------------------------------------------------- #
+_PRICES = "FREQ,REF_AREA,VALUE,UNIT_MEASURE,TIME_PERIOD,OBS_VALUE,UNIT_MULT"
+
+
+@pytest.mark.parametrize("labels", [False, True])
+def test_tidy_with_a_dimension_called_value(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, *, labels: bool
+) -> None:
+    """This function checks that nominal and real property prices stay two series in the tidy shape."""
+    rows = [
+        f"Q,US,{kind},628,2026-Q{quarter},{price + quarter},0"
+        for kind, price in (("N", 200), ("R", 140))
+        for quarter in (1, 2)
+    ]
+    flow = FakeFlow(_PRICES, rows, {"N": "Nominal", "R": "Real", **_NAMES})
+    client = _flow_client(monkeypatch, flow)
+    frame = client.data("WS_SPP", "Q.US..628", tidy=True, labels=labels)
+    assert list(frame.columns) == [
+        "date", "freq", "ref_area", "dim_value", "unit_measure", "value", "unit",
+    ]  # fmt: skip
+    assert frame["dim_value"].tolist() == ["N", "N", "R", "R"]
+    assert frame["value"].tolist() == [201, 202, 141, 142]
+    path = tmp_path / "prices.csv"
+    options: dict[str, Any] = {"tidy": True, "labels": labels}
+    assert len(client.update_csv(path, "WS_SPP", "Q.US..628", **options)) == 4
+    assert client.update_csv(path, "WS_SPP", "Q.US..628", **options).empty
+    flow.rows = [*rows[:3], "Q,US,R,628,2026-Q2,150,0", "Q,GB,R,628,2026-Q2,90,0"]
+    changed = client.update_csv(path, "WS_SPP", "Q...628", **options)
+    assert changed["value"].tolist() == [90, 150]
+    assert client.new_observations(path, "WS_SPP", "Q...628", **options).empty
+    assert pd.read_csv(path)["value"].tolist() == [90, 201, 202, 141, 150]
+    # The long and the wide shape keep the BIS's name.
+    assert client.data("WS_SPP", labels=labels)["value"].unique().tolist() == ["R", "N"]
+
+
+@pytest.mark.parametrize("shape", [{}, {"tidy": True}, {"wide": True}])
+def test_periods_before_1677(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, shape: dict[str, Any]
+) -> None:
+    """This function checks that a series from 1661 comes back whole, beside one that begins later."""
+    rows = [*_years("GB", 1661, 2024), *_years("US", 1774, 2024)]
+    client = _flow_client(monkeypatch, FakeFlow(_COLUMNS, rows, _NAMES))
+    frame = client.data(_INDEX, "A.GB", **shape)
+    assert len(frame) == 364
+    assert frame["date"].iloc[0] == pd.Timestamp("1661-01-01")
+    assert frame["date"].is_monotonic_increasing
+    both = client.data(_INDEX, "A.", **shape)
+    assert len(both) == (364 if "wide" in shape else 364 + 251)
+    early = client.data(_INDEX, "A.GB", start="1661", end="1700", **shape)
+    assert len(early) == 40
+    assert client.data(_INDEX, "A.US", **shape)["date"].dtype == "datetime64[ns]"
+    polars = client.data(_INDEX, "A.GB", as_polars=True, **shape)
+    assert polars["date"][0].year == 1661
+    path = client.to_csv(tmp_path / "prices.csv", _INDEX, "A.GB", **shape)
+    assert "1661-01-01" in path.read_text("utf-8")
+
+
+@pytest.mark.parametrize("tidy", [False, True])
+def test_update_csv_with_periods_before_1677(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, *, tidy: bool
+) -> None:
+    """This function checks that a file which begins in 1661 is updated, and completed, like any other."""
+    flow = FakeFlow(_COLUMNS, _years("GB", 1661, 2024), _NAMES)
+    client = _flow_client(monkeypatch, flow)
+    path = tmp_path / "prices.csv"
+    assert len(client.update_csv(path, _INDEX, "A.", tidy=tidy)) == 364
+    assert client.update_csv(path, _INDEX, "A.", tidy=tidy).empty
+    assert flow.calls[-1][1] == {"startPeriod": "2022-01-01"}
+    flow.rows = [*_years("GB", 1661, 2025), *_years("SE", 1661, 2025)]
+    assert len(client.update_csv(path, _INDEX, "A.", tidy=tidy)) == 366
+    assert flow.calls[-1] == ("A.SE", {"startPeriod": "1661-01-01"})
+    assert _stored(path, "SE") == _stored(path, "GB")
+    assert client.new_observations(path, _INDEX, "A.", tidy=tidy).empty
+
+
+# --------------------------------------------------------------------------- #
+# Keys of wildcards, and extracts read by pandas
+# --------------------------------------------------------------------------- #
+@pytest.mark.parametrize("key", ["..", ".", " . . "])
+def test_a_key_of_wildcards_asks_for_every_series(
+    client: BIS, fake: FakeBis, caplog: pytest.LogCaptureFixture, key: str
+) -> None:
+    """This function checks that a key of dots only does not reach the address, where dots are a folder."""
+    client.data("WS_LONG_CPI", key)
+    assert fake.calls[-1][0] == "data/BIS,WS_LONG_CPI/all"
+    assert "every series" in caplog.text
+    client.availability(CBPOL, key)
+    assert fake.calls[-1][0] == f"availableconstraint/{CBPOL}/all"
+
+
+def test_an_empty_mapping_asks_for_every_series(client: BIS, fake: FakeBis) -> None:
+    """This function checks that a mapping without dimension values is sent as 'all'."""
+    client.data(CBPOL, {})
+    assert fake.calls[-1][0] == f"data/{CBPOL}/all"
+    client.data(CBPOL, {"freq": "M"})
+    assert fake.calls[-1][0] == f"data/{CBPOL}/M."
+
+
+@pytest.mark.parametrize("tidy", [False, True])
+@pytest.mark.parametrize("labels", [False, True])
+@pytest.mark.parametrize(
+    "options",
+    [
+        {},
+        {"dtype": str},
+        {"keep_default_na": False},
+        {"dtype": str, "keep_default_na": False},
+    ],
+)
+def test_new_observations_takes_a_frame_read_by_pandas(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    options: dict[str, Any],
+    *,
+    labels: bool,
+    tidy: bool,
+) -> None:
+    """This function checks that codes read as numbers, or values read as text, are not revisions."""
+    rows = [f"{row},4" for row in _years("US", 2020, 2024, "368")]
+    # No code for the decimals here: pandas reads the others as 4.0. Namibia's
+    # code is a missing value to pandas, unless told otherwise.
+    rows += [f"A,{'NA' if 'keep_default_na' in options else 'GB'},2024,1.5,368,0,"]
+    flow = FakeFlow(f"{_COLUMNS},DECIMALS", rows, _NAMES)
+    client = _flow_client(monkeypatch, flow)
+    path = client.to_csv(tmp_path / "rates.csv", _INDEX, tidy=tidy, labels=labels)
+    prior = pd.read_csv(path, **options)
+    shape: dict[str, Any] = {"tidy": tidy, "labels": labels}
+    assert client.new_observations(prior, _INDEX, **shape).empty
+    flow.rows = [*rows[:4], "A,US,2024,9.5,368,0,4", rows[5]]
+    new = client.new_observations(prior, _INDEX, **shape)
+    assert new["value" if tidy else "obs_value"].tolist() == [9.5]
