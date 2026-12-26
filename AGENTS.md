@@ -185,6 +185,10 @@ RESTful 2.1.0 specification.
   - `startPeriod`, `endPeriod`, `firstNObservations` and
     `lastNObservations` work. A key with too many parts was answered with
     data (the extra part ignored), so the client does not count parts.
+  - Not checked: whether a period that began before the day of `startPeriod`
+    is left out (the ECB's service leaves out the year 2023 for 2 January
+    2023). `_lookback_start` goes back by calendar years, so that it does not
+    matter.
 - **Bulk files:** `https://data.bis.org/static/bulk/{id}_{fmt}.zip`, with
   `fmt` in `csv_flat`, `csv_col`, `csv_row`, `sdmx-compact-2.1`,
   `sdmx-generic-2.1`, `sdmx_edi` (listed on

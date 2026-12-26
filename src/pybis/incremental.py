@@ -51,7 +51,8 @@ _MAX_NAMES = 5
 
 # Days re-fetched before the earliest last stored date on an update. BIS
 # quarterly statistics (credit, property prices, banking) are revised at
-# later releases; two years covers most revisions.
+# later releases; two years covers most revisions. Every 365 days count as one
+# calendar year (see :func:`_lookback_start`).
 _LOOKBACK_DAYS = 730
 
 
@@ -61,7 +62,10 @@ def _lookback_start(path: Path, days: int, *, tidy: bool) -> dt.date | None:
 
     Each series' last stored date is found (by ``key`` in the long shape, by
     the dimensions in the tidy one); the earliest of them, less ``days``, is
-    the start, so a series that lags the others is re-read too.
+    the start, so a series that lags the others is re-read too. Every 365
+    days go back one calendar year: 730 days before 2025-01-01 are 2 January
+    2023, as 2024 was a leap year, and a service that leaves out a period
+    which began before the day asked for would leave out the year 2023.
 
     Args:
         path (Path): The stored CSV (it exists and is not empty).
@@ -86,7 +90,8 @@ def _lookback_start(path: Path, days: int, *, tidy: bool) -> dt.date | None:
     last = _dates(stored).groupby(names).max().dropna()
     if last.empty:
         return None
-    return (last.min() - pd.Timedelta(days=days)).date()
+    years, rest = divmod(int(days), 365)
+    return (last.min() - pd.DateOffset(years=years, days=rest)).date()
 
 
 def _stored_rows(path: Path) -> pd.DataFrame:

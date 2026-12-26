@@ -41,6 +41,16 @@ All of these faults are in version 0.1.0.
   changed is now fetched again from the file's first date, with one more
   request, and a warning names it. No file of this package is known to be
   affected: that change is older than its first version.
+- The look-back of `update_csv` goes back by calendar years: every 365 days are
+  one. It started one day late when it crossed a 29 February: on 2 January 2023
+  for annual data that end in 2025. If the BIS leaves out a period that began
+  before the day asked for, as the ECB does (this was not checked at the BIS),
+  the year 2023 was not read again; in quarterly and monthly data it was the
+  oldest quarter or month of the two years.
+  **Files to repair:** the next `update_csv` reads the year 2023 again in an
+  annual file that still ends in 2025. In other files updated across a 29
+  February one period can lack a revision: run `update_csv` once with an
+  earlier `start`, such as `start="2022"`.
 - A tidy file is not updated with the other `labels` setting: it then held unit
   codes (`368`) in some rows and names (`Per cent per year`) in others, with the
   values right. `update_csv` raises `SchemaChangeError`, as the README says.

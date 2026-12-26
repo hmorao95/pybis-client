@@ -853,6 +853,20 @@ def test_rebased_rows_the_service_no_longer_sends_are_reported(
     assert "5 stored rows of A.US" in caplog.text
 
 
+def test_update_csv_reads_two_full_years_across_a_29_february(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """This function checks that a revised year is stored when the two years hold a leap day."""
+    flow = FakeFlow(_COLUMNS, _years("US", 2000, 2025), _NAMES)
+    client = _flow_client(monkeypatch, flow)
+    path = tmp_path / "index.csv"
+    client.update_csv(path, _INDEX, "A.US")
+    flow.rows = [r.replace("A,US,2023,133.0", "A,US,2023,150") for r in flow.rows]
+    client.update_csv(path, _INDEX, "A.US")
+    assert flow.calls[-1][1] == {"startPeriod": "2023-01-01"}
+    assert _stored(path, "US")[2023] == 150
+
+
 def test_ordinary_revisions_stay_one_request(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:

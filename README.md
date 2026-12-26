@@ -251,8 +251,9 @@ rates' `csv_flat` is a 4 MB zip of a 480 MB CSV. Read the zip with
 - The first run writes the full extract (from `start`, if given).
 - Later runs re-fetch a look-back window. It starts `lookback_days` (730 by
   default) before the earliest of the series' last stored dates, so a series
-  that lags the others is re-read too. Pass `start` to choose the window
-  yourself, or a larger `lookback_days` for older revisions.
+  that lags the others is re-read too. Every 365 days are one calendar year, so
+  the default is two full years. Pass `start` to choose the window yourself, or
+  a larger `lookback_days` for older revisions.
 - A series that the file does not hold yet, such as a country the BIS added
   under a wildcard, is fetched from the file's first stored date, with one more
   request. So is a series that the BIS moved to another unit or base year under
