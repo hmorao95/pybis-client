@@ -1012,12 +1012,16 @@ class BIS(BaseClient):
         period), ``obs_value`` (float) and each attribute's code and, for
         coded attributes, its label (``unit_measure``, ``obs_status``,
         ``title``, ...), all as text under the BIS's ids in lower case. Rows
-        are sorted by key, then date.
+        are sorted by key, then date. ``date`` is ``datetime64[ns]``, or
+        ``datetime64[us]`` when a period begins before September 1677 (the
+        consumer prices of the United Kingdom, from 1661).
 
         ``wide=True`` pivots to ``date`` plus one column per series key;
         ``tidy=True`` returns the long shape shared with the other wrappers:
         ``date``, the key's dimensions, ``value`` and ``unit`` (the unit of
-        measure with ``UNIT_MULT`` folded in: ``US dollar millions``).
+        measure with ``UNIT_MULT`` folded in: ``US dollar millions``). A
+        dimension called ``VALUE`` (nominal or real, in ``WS_SPP``) is
+        ``dim_value`` there.
 
         A query that matches nothing returns an empty frame. Both period
         bounds are inclusive; a coarser label covers its whole period

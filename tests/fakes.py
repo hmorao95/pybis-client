@@ -8,17 +8,27 @@ answers trimmed from the live service (``tests/fixtures``, see its
 
 from __future__ import annotations  # For postponed evaluation of annotations
 
+import csv  # For writing answers with quoted names
 import io  # For the streamed body
 from pathlib import Path  # For the fixtures folder
 from typing import TYPE_CHECKING, Any, cast  # For type-only imports, Any and cast
 
 import requests  # For the response and session types
 
-from pybis import BIS, BISError  # For the client and the service error
+from pybis import (
+    BIS,  # For the client under test
+    BISError,  # For the service error
+    periods,  # For reading period labels
+)
 from pybis import client as client_module  # For the client's media types
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator  # For the chunk iterator type
+    from collections.abc import (
+        Iterator,  # For the chunk iterator type
+        Mapping,  # For the names of codes
+    )
+
+    import pytest  # For the monkeypatch type
 
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -140,3 +150,100 @@ class FakeSession:
 def _session_client(session: FakeSession, **kwargs: Any) -> BIS:
     """This function builds a client on a fake session (the throttle's sleeps are recorded)."""
     return BIS(session=cast("requests.Session", session), **kwargs)
+
+
+# --------------------------------------------------------------------------- #
+# A dataflow that applies the query
+# --------------------------------------------------------------------------- #
+class FakeFlow:
+    """
+    This class is one made-up dataflow whose answers follow the query, as the BIS's do.
+
+    It keeps the series the key asks for and the periods that begin within
+    ``startPeriod`` and ``endPeriod``, and answers in SDMX-CSV 2.0, with or
+    without names, as the Accept header asks.
+
+    Args:
+        columns (str): The components, comma-separated: the dimensions,
+            ``TIME_PERIOD``, ``OBS_VALUE``, then the attributes.
+        rows (list[str]): The rows, comma-separated, in the same order.
+        names (Mapping[str, str] | None): The names of codes; a code without
+            one is its own name.
+    """
+
+    def __init__(
+        self, columns: str, rows: list[str], names: Mapping[str, str] | None = None
+    ) -> None:
+        """This method sets up the fake."""
+        self.columns = columns.split(",")
+        self.rows = rows
+        self.names = dict(names or {})
+        self.calls: list[tuple[str, dict[str, str]]] = []
+
+    def request(
+        self,
+        path: str,
+        params: Any = (),
+        *,
+        accept: str = client_module._CSV_LABELS,
+        missing_ok: bool = False,
+    ) -> str:
+        """This method answers one data request like the service would."""
+        query = dict(params)
+        key = path.rsplit("/", 1)[1]
+        self.calls.append((key, query))
+        dims = self.columns.index("TIME_PERIOD")
+        asked = [] if key == "all" else key.split(".")
+        kept = [
+            cells
+            for cells in (row.split(",") for row in self.rows)
+            if _within(cells[dims], query)
+            and all(
+                not part or code in part.split("+")
+                for part, code in zip(asked, cells[:dims], strict=False)
+            )
+        ]
+        if not kept and missing_ok:
+            return ""
+        labels = accept == client_module._CSV_LABELS
+        out = io.StringIO()
+        writer = csv.writer(out, lineterminator="\n")
+        lead = ["STRUCTURE", "STRUCTURE_ID", "ACTION"]
+        writer.writerow([*lead, *self._cells(self.columns, None, labels=labels)])
+        for cells in kept:
+            filled = self._cells(cells, self.names, labels=labels)
+            writer.writerow(["dataflow", "BIS:X(1.0)", "I", *filled])
+        return out.getvalue()
+
+    def _cells(
+        self, cells: list[str], names: Mapping[str, str] | None, *, labels: bool
+    ) -> list[str]:
+        """This method puts a name after each code (in the header, the component's name)."""
+        filled: list[str] = []
+        for column, cell in zip(self.columns, cells, strict=True):
+            filled.append(cell)
+            if labels and column not in {"TIME_PERIOD", "OBS_VALUE"}:
+                name = cell.replace("_", " ").capitalize()
+                filled.append(name if names is None else names.get(cell, cell))
+        return filled
+
+
+def _within(label: str, query: dict[str, str]) -> bool:
+    """This function tells whether a period begins within a query's bounds."""
+    first = periods.parse_period(label)
+    start, end = query.get("startPeriod"), query.get("endPeriod")
+    return (start is None or first >= periods.parse_period(start)) and (
+        end is None or first < periods._period_after(end)
+    )
+
+
+def _flow_client(monkeypatch: pytest.MonkeyPatch, flow: FakeFlow) -> BIS:
+    """This function returns a client whose requests are answered by a made-up dataflow."""
+    monkeypatch.setattr(
+        BIS,
+        "_request",
+        lambda self, path, params=(), *, accept="", missing_ok=False: flow.request(
+            path, params, accept=accept, missing_ok=missing_ok
+        ),
+    )
+    return BIS()

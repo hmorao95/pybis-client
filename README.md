@@ -153,6 +153,11 @@ the code lists, with a hint when only the case differs.
 | weekly | `2026-W43` | 2026-10-19 (the ISO week's Monday) |
 | daily | `2026-11-03` | 2026-11-03 |
 
+The type of `date` is `datetime64[ns]`. Nanoseconds begin in September 1677,
+and the annual consumer prices of the United Kingdom (`A.GB.628` in
+`WS_LONG_CPI`) in 1661: an answer with such an early period has
+`datetime64[us]`.
+
 `start` and `end` take the same labels (or a `datetime.date`); both are
 inclusive, and a coarser label covers its whole period: `end="2025"` includes
 2025-Q4 and 2025-12. `parse_period(label)` does the conversion on its own.
@@ -187,7 +192,7 @@ use the BIS's ids in lower case:
 | `key` | the dimension codes joined by dots, `M.US` |
 | `freq`, `freq_label`, `ref_area`, ... | each dimension's code and label, as text |
 | `time_period` | the period label as published |
-| `date` | the period start (`datetime64[ns]`) |
+| `date` | the period start (`datetime64[ns]`; `datetime64[us]` with periods before 1677) |
 | `obs_value` | float |
 | `unit_measure`, `unit_measure_label`, `obs_status`, `title`, ... | each attribute's code and (for coded attributes) label, as text |
 
@@ -203,12 +208,16 @@ use the BIS's ids in lower case:
 
 | Column | Holds |
 |---|---|
-| `date` | the period start (`datetime64[ns]`) |
+| `date` | the period start (`datetime64[ns]`; `datetime64[us]` with periods before 1677) |
 | the key's dimensions | `freq`, `ref_area`, ... (string codes) |
 | `value` | float |
 | `unit` | the unit of measure with `UNIT_MULT` folded in, or `<NA>` |
 
 Rows are sorted by the dimensions, then date.
+
+The property prices `WS_SPP` have a dimension called `VALUE` (`N` nominal, `R`
+real). In the tidy shape it is the column `dim_value`, next to the `value` of
+the observation. The other shapes keep the BIS's name.
 
 ### Polars
 

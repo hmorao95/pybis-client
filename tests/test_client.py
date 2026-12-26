@@ -42,8 +42,10 @@ from tests.fakes import (
     KEY,  # For a series key
     MIXED,  # For a mixed-frequency key
     FakeBis,  # For the fake service type
+    FakeFlow,  # For a dataflow that applies the query
     FakeResponse,  # For canned answers
     FakeSession,  # For a fake session
+    _flow_client,  # For a client on such a dataflow
     _load,  # For reading fixtures
     _session_client,  # For a client on a fake session
 )
@@ -706,3 +708,83 @@ def test_update_csv_sorted_and_reproducible(
     client.update_csv(other, CBPOL, KEY, start="2026-07")
     assert other.read_bytes() == path.read_bytes()
     assert b"\r\n" not in path.read_bytes()
+
+
+# --------------------------------------------------------------------------- #
+# Made-up dataflows
+# --------------------------------------------------------------------------- #
+_INDEX = "BIS,WS_X"
+_COLUMNS = "FREQ,REF_AREA,TIME_PERIOD,OBS_VALUE,UNIT_MEASURE,UNIT_MULT"
+_NAMES = {
+    "628": "Index, 2010 = 100",
+    "882": "Index, 2020 = 100",
+    "368": "Per cent per year",
+}
+
+
+def _years(area: str, first: int, last: int, unit: str = "628") -> list[str]:
+    """This function returns made-up annual rows of one area; the later base is a fifth lower."""
+    factor = 0.8 if unit == "882" else 1.0
+    return [
+        f"A,{area},{y},{round((100 + y - 1990) * factor, 2)},{unit},0"
+        for y in range(first, last + 1)
+    ]
+
+
+# --------------------------------------------------------------------------- #
+# A dimension called VALUE, and days before 1677
+# --------------------------------------------------------------------------- #
+_PRICES = "FREQ,REF_AREA,VALUE,UNIT_MEASURE,TIME_PERIOD,OBS_VALUE,UNIT_MULT"
+
+
+@pytest.mark.parametrize("labels", [False, True])
+def test_tidy_with_a_dimension_called_value(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, *, labels: bool
+) -> None:
+    """This function checks that nominal and real property prices stay two series in the tidy shape."""
+    rows = [
+        f"Q,US,{kind},628,2026-Q{quarter},{price + quarter},0"
+        for kind, price in (("N", 200), ("R", 140))
+        for quarter in (1, 2)
+    ]
+    flow = FakeFlow(_PRICES, rows, {"N": "Nominal", "R": "Real", **_NAMES})
+    client = _flow_client(monkeypatch, flow)
+    frame = client.data("WS_SPP", "Q.US..628", tidy=True, labels=labels)
+    assert list(frame.columns) == [
+        "date", "freq", "ref_area", "dim_value", "unit_measure", "value", "unit",
+    ]  # fmt: skip
+    assert frame["dim_value"].tolist() == ["N", "N", "R", "R"]
+    assert frame["value"].tolist() == [201, 202, 141, 142]
+    path = tmp_path / "prices.csv"
+    options: dict[str, Any] = {"tidy": True, "labels": labels}
+    assert len(client.update_csv(path, "WS_SPP", "Q.US..628", **options)) == 4
+    assert client.update_csv(path, "WS_SPP", "Q.US..628", **options).empty
+    flow.rows = [*rows[:3], "Q,US,R,628,2026-Q2,150,0", "Q,GB,R,628,2026-Q2,90,0"]
+    changed = client.update_csv(path, "WS_SPP", "Q...628", **options)
+    assert changed["value"].tolist() == [90, 150]
+    assert client.new_observations(path, "WS_SPP", "Q...628", **options).empty
+    assert pd.read_csv(path)["value"].tolist() == [90, 201, 202, 141, 150]
+    # The long and the wide shape keep the BIS's name.
+    assert client.data("WS_SPP", labels=labels)["value"].unique().tolist() == ["R", "N"]
+
+
+@pytest.mark.parametrize("shape", [{}, {"tidy": True}, {"wide": True}])
+def test_periods_before_1677(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, shape: dict[str, Any]
+) -> None:
+    """This function checks that a series from 1661 comes back whole, beside one that begins later."""
+    rows = [*_years("GB", 1661, 2024), *_years("US", 1774, 2024)]
+    client = _flow_client(monkeypatch, FakeFlow(_COLUMNS, rows, _NAMES))
+    frame = client.data(_INDEX, "A.GB", **shape)
+    assert len(frame) == 364
+    assert frame["date"].iloc[0] == pd.Timestamp("1661-01-01")
+    assert frame["date"].is_monotonic_increasing
+    both = client.data(_INDEX, "A.", **shape)
+    assert len(both) == (364 if "wide" in shape else 364 + 251)
+    early = client.data(_INDEX, "A.GB", start="1661", end="1700", **shape)
+    assert len(early) == 40
+    assert client.data(_INDEX, "A.US", **shape)["date"].dtype == "datetime64[ns]"
+    polars = client.data(_INDEX, "A.GB", as_polars=True, **shape)
+    assert polars["date"][0].year == 1661
+    path = client.to_csv(tmp_path / "prices.csv", _INDEX, "A.GB", **shape)
+    assert "1661-01-01" in path.read_text("utf-8")

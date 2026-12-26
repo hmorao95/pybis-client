@@ -2,6 +2,7 @@
 
 from __future__ import annotations  # For postponed evaluation of annotations
 
+import contextlib  # For keeping dates that nanoseconds cannot hold
 import io  # For reading CSV answers from text
 import math  # For telling NaN cells apart
 import re  # For checking component ids
@@ -47,6 +48,11 @@ _MULTIPLIERS = {
     "-2": "hundredths",
     "-3": "thousandths",
 }
+
+# The tidy shape's own columns. A dimension called like one of them (``VALUE``,
+# nominal or real, in the property prices WS_SPP) gets a prefix there.
+_TIDY_COLUMNS = (_DATE, "value", "unit")
+_CLASH = "dim_"
 
 
 # --------------------------------------------------------------------------- #
@@ -158,11 +164,32 @@ def _typed(text: str) -> tuple[pd.DataFrame, list[str]]:
     frame.insert(0, _KEY, key)
     labels = frame[_PERIOD].astype(str)
     starts = {label: _period_start(label) for label in labels.unique()}
-    dates = pd.to_datetime(labels.map(starts)).astype("datetime64[ns]")
+    first = [starts[label] or pd.NaT for label in labels]
+    dates = _days(pd.Series(first, index=frame.index, dtype="datetime64[us]"))
     frame.insert(list(frame.columns).index(_PERIOD) + 1, _DATE, dates)
     frame[_VALUE] = pd.to_numeric(frame[_VALUE], errors="coerce").astype("float64")
     frame = frame.sort_values([_KEY, _DATE], kind="stable").reset_index(drop=True)
     return frame, dims
+
+
+def _days(days: pd.Series) -> pd.Series:
+    """
+    This function puts a column of days in nanoseconds where they fit.
+
+    Nanosecond dates begin in September 1677. The consumer prices of the
+    United Kingdom (``A.GB.628`` in ``WS_LONG_CPI``) begin in 1661: a column
+    with such a day is in microseconds.
+
+    Args:
+        days (pd.Series): The days in microseconds, without a time zone.
+
+    Returns:
+        pd.Series: ``datetime64[ns]`` values, or ``datetime64[us]`` when a day
+        does not fit in nanoseconds.
+    """
+    with contextlib.suppress(pd.errors.OutOfBoundsDatetime):
+        return days.astype("datetime64[ns]")
+    return days
 
 
 def _spread_attributes(frame: pd.DataFrame, dims: Sequence[str]) -> pd.DataFrame:
@@ -277,8 +304,10 @@ def _to_tidy(frame: pd.DataFrame) -> pd.DataFrame:
 
     Columns ``date``, the key's dimensions (their codes), ``value`` and
     ``unit``: the unit of measure's label (its code when the frame has no
-    labels) with ``UNIT_MULT`` folded in, see :func:`_unit_label`. Rows are
-    sorted by the dimensions, then date.
+    labels) with ``UNIT_MULT`` folded in, see :func:`_unit_label`. A
+    dimension called ``date``, ``value`` or ``unit`` becomes ``dim_date``,
+    ``dim_value`` or ``dim_unit``. Rows are sorted by the dimensions, then
+    date.
 
     Args:
         frame (pd.DataFrame): The typed long frame.
@@ -302,15 +331,22 @@ def _to_tidy(frame: pd.DataFrame) -> pd.DataFrame:
         if unit_column
         else [pd.NA] * len(frame)
     )
+    names = [f"{_CLASH}{d}" if d in _TIDY_COLUMNS else d for d in dims]
     long = pd.DataFrame(
         {
             _DATE: frame[_DATE].to_numpy(),
-            **{d: frame[d].to_numpy() for d in dims},
+            **{n: frame[d].to_numpy() for n, d in zip(names, dims, strict=True)},
             "value": frame[_VALUE].to_numpy(),
             "unit": units,
         }
     )
-    return tidy_frame(long, dims)
+    if long[_DATE].dtype == "datetime64[ns]":
+        return tidy_frame(long, names)
+    # wrapkit's tidy_frame holds nanosecond dates only. It keeps the order of
+    # rows already sorted, so the dates are put back by position.
+    long = long.sort_values([*names, _DATE], kind="stable")
+    tidy = tidy_frame(long.assign(**{_DATE: None}), names)
+    return tidy.assign(**{_DATE: long[_DATE].to_numpy()})
 
 
 def _to_wide(frame: pd.DataFrame) -> pd.DataFrame:

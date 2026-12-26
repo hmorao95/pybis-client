@@ -7,8 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed
+
+All of these faults are in version 0.1.0.
+
+- Property prices (`WS_SPP`) are available in the tidy shape. Every call with
+  `tidy=True` or `--tidy` stopped with "The column label 'value' is not
+  unique", because the dataflow has a dimension called `VALUE` (nominal or
+  real). In the tidy shape that dimension is now the column `dim_value`. No
+  file could be written, so none has to be fetched again.
+- Series that begin before September 1677 can be fetched, in every shape and
+  with `update_csv`. The annual consumer prices of the United Kingdom
+  (`A.GB.628` in `WS_LONG_CPI`, from 1661), and every query that included them,
+  stopped with "Out of bounds nanosecond timestamp". The `date` of such an
+  answer is `datetime64[us]`; all others stay `datetime64[ns]`. A file that was
+  fetched from 1678 to avoid the error can be completed with one run and
+  `start="1661"`.
+
 ### Changed
 
+- The lock file moves to wrapkit 0.11.8. Versions 0.11.0 to 0.11.6 could take
+  two text codes such as 12 and 12.0 for one when a stored file is updated. The
+  requirement `wrapkit>=0.11,<0.12` is unchanged.
 - `update_csv` now runs on wrapkit's shared update,
   `wrapkit.incremental.update_frame`, instead of chaining its steps here. What
   it adds, keeps and returns is unchanged, and so are the look-back window and

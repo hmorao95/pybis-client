@@ -172,6 +172,12 @@ RESTful 2.1.0 specification.
     attached to `FREQ`) come as extra rows with empty `FREQ`, `TIME_PERIOD`
     and `OBS_VALUE`; `_spread_attributes` fills them into the matching
     observations and drops the rows.
+  - `WS_SPP` (property prices) has a dimension called `VALUE`, nominal or
+    real (seen in the header of its bulk file, 25 December 2026). The tidy
+    shape has a `value` of its own, so `_to_tidy` calls the dimension
+    `dim_value`.
+  - `A.GB.628` in `WS_LONG_CPI` begins in 1661, before nanosecond dates do
+    (`_days`).
   - `startPeriod`, `endPeriod`, `firstNObservations` and
     `lastNObservations` work. A key with too many parts was answered with
     data (the extra part ignored), so the client does not count parts.
