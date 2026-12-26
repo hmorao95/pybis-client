@@ -11,6 +11,7 @@ import pandas as pd  # For reading stored CSVs and their dates
 # Shared plumbing of the wrappers (logging, retries, frames, CLI).
 from wrapkit.incremental import (
     SchemaChangeError,  # For refusing codes and names in one unit column
+    key_strings,  # For spelling codes that pandas read as numbers
     update_frame,  # For the shared CSV update
 )
 from wrapkit.log import package_logger  # For the package logger
@@ -402,6 +403,36 @@ def _numeric(values: Sequence[str]) -> list[str]:
         list[str]: ``obs_value`` or ``value``; attributes stay text.
     """
     return [c for c in values if c in {_VALUE, "value"}]
+
+
+def _comparable(prior: pd.DataFrame, values: Sequence[str]) -> pd.DataFrame:
+    """
+    This function gives a stored extract the column types of a fetched one.
+
+    ``pandas.read_csv`` turns the codes 368 and 4 into numbers (4.0 beside an
+    empty cell), and with ``dtype=str`` the values into text; either would
+    make every row look revised.
+
+    Args:
+        prior (pd.DataFrame): The stored rows.
+        values (Sequence[str]): The compared value columns.
+
+    Returns:
+        pd.DataFrame: The rows with numbers in the value column and text in
+        the attributes.
+    """
+    numeric = _numeric(values)
+    columns: dict[str, pd.Series] = {}
+    for column in (c for c in values if c in prior.columns):
+        cells = prior[column]
+        if column in numeric:
+            columns[column] = pd.to_numeric(cells, errors="coerce")
+        elif pd.api.types.is_numeric_dtype(cells):
+            text = key_strings(prior, [column], date_cols=())[column]
+            columns[column] = text.where(cells.notna())
+        else:
+            columns[column] = cells.mask(cells.eq("").fillna(value=False))
+    return prior.assign(**columns)
 
 
 def _checked(prior: pd.DataFrame, path: str | Path, *, tidy: bool) -> pd.DataFrame:

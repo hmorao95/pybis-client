@@ -84,6 +84,7 @@ from pybis.incremental import (
     _apply_update,  # For merging fetched rows into the CSV
     _check_units,  # For refusing codes and names in one unit column
     _checked,  # For checking a stored extract's shape
+    _comparable,  # For the column types of a given extract
     _cut_short,  # For the series that need more than the look-back window
     _dates,  # For a stored extract's first date
     _joined,  # For adding the earlier rows of those series
@@ -1252,7 +1253,7 @@ class BIS(BaseClient):
                 if isinstance(existing, pd.DataFrame)
                 else existing
             )
-            _checked(prior, source, tidy=tidy)
+            prior = _comparable(_checked(prior, source, tidy=tidy), values)
             added, moved = _cut_short(prior, fresh, _first_day(kwargs), tidy=tidy)
             _warn_cut_short(source, prior, [*added, *moved])
         new = select_new(

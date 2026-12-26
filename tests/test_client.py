@@ -978,7 +978,7 @@ def test_update_csv_with_periods_before_1677(
 
 
 # --------------------------------------------------------------------------- #
-# Keys of wildcards
+# Keys of wildcards, and extracts read by pandas
 # --------------------------------------------------------------------------- #
 @pytest.mark.parametrize("key", ["..", ".", " . . "])
 def test_a_key_of_wildcards_asks_for_every_series(
@@ -998,3 +998,38 @@ def test_an_empty_mapping_asks_for_every_series(client: BIS, fake: FakeBis) -> N
     assert fake.calls[-1][0] == f"data/{CBPOL}/all"
     client.data(CBPOL, {"freq": "M"})
     assert fake.calls[-1][0] == f"data/{CBPOL}/M."
+
+
+@pytest.mark.parametrize("tidy", [False, True])
+@pytest.mark.parametrize("labels", [False, True])
+@pytest.mark.parametrize(
+    "options",
+    [
+        {},
+        {"dtype": str},
+        {"keep_default_na": False},
+        {"dtype": str, "keep_default_na": False},
+    ],
+)
+def test_new_observations_takes_a_frame_read_by_pandas(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    options: dict[str, Any],
+    *,
+    labels: bool,
+    tidy: bool,
+) -> None:
+    """This function checks that codes read as numbers, or values read as text, are not revisions."""
+    rows = [f"{row},4" for row in _years("US", 2020, 2024, "368")]
+    # No code for the decimals here: pandas reads the others as 4.0. Namibia's
+    # code is a missing value to pandas, unless told otherwise.
+    rows += [f"A,{'NA' if 'keep_default_na' in options else 'GB'},2024,1.5,368,0,"]
+    flow = FakeFlow(f"{_COLUMNS},DECIMALS", rows, _NAMES)
+    client = _flow_client(monkeypatch, flow)
+    path = client.to_csv(tmp_path / "rates.csv", _INDEX, tidy=tidy, labels=labels)
+    prior = pd.read_csv(path, **options)
+    shape: dict[str, Any] = {"tidy": tidy, "labels": labels}
+    assert client.new_observations(prior, _INDEX, **shape).empty
+    flow.rows = [*rows[:4], "A,US,2024,9.5,368,0,4", rows[5]]
+    new = client.new_observations(prior, _INDEX, **shape)
+    assert new["value" if tidy else "obs_value"].tolist() == [9.5]

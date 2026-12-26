@@ -290,7 +290,9 @@ files at each release, and the API itself gives no update time.
 
 `update_csv` returns only the new or revised rows. Use the same key and filters
 on every run. `new_observations(existing, flow, key, ...)` returns that delta
-for a DataFrame or CSV path without writing anything.
+for a DataFrame or CSV path without writing anything. If you read the file
+with `pandas.read_csv` yourself, pass `keep_default_na=False`: otherwise
+pandas takes `NA`, the code of Namibia, for a missing value.
 
 ## Request limits
 
