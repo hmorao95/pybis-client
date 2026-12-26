@@ -46,6 +46,10 @@ All of these faults are in version 0.1.0.
   values right. `update_csv` raises `SchemaChangeError`, as the README says.
   **Files to fetch again:** tidy files that were updated with both settings.
   They are refused with either one: delete them and run `update_csv` again.
+- A key of wildcards only, such as `..` or an empty mapping, asks for every
+  series, with the usual warning. For a dataflow of three dimensions the address
+  was sent without the dataflow, so the query could not work, and for one of two
+  dimensions without the key.
 
 ### Changed
 

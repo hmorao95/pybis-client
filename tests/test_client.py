@@ -975,3 +975,26 @@ def test_update_csv_with_periods_before_1677(
     assert flow.calls[-1] == ("A.SE", {"startPeriod": "1661-01-01"})
     assert _stored(path, "SE") == _stored(path, "GB")
     assert client.new_observations(path, _INDEX, "A.", tidy=tidy).empty
+
+
+# --------------------------------------------------------------------------- #
+# Keys of wildcards
+# --------------------------------------------------------------------------- #
+@pytest.mark.parametrize("key", ["..", ".", " . . "])
+def test_a_key_of_wildcards_asks_for_every_series(
+    client: BIS, fake: FakeBis, caplog: pytest.LogCaptureFixture, key: str
+) -> None:
+    """This function checks that a key of dots only does not reach the address, where dots are a folder."""
+    client.data("WS_LONG_CPI", key)
+    assert fake.calls[-1][0] == "data/BIS,WS_LONG_CPI/all"
+    assert "every series" in caplog.text
+    client.availability(CBPOL, key)
+    assert fake.calls[-1][0] == f"availableconstraint/{CBPOL}/all"
+
+
+def test_an_empty_mapping_asks_for_every_series(client: BIS, fake: FakeBis) -> None:
+    """This function checks that a mapping without dimension values is sent as 'all'."""
+    client.data(CBPOL, {})
+    assert fake.calls[-1][0] == f"data/{CBPOL}/all"
+    client.data(CBPOL, {"freq": "M"})
+    assert fake.calls[-1][0] == f"data/{CBPOL}/M."

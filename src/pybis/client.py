@@ -761,7 +761,9 @@ class BIS(BaseClient):
         """
         This method resolves a dataflow and a key argument.
 
-        The structure is fetched only for a mapping of dimension values.
+        The structure is fetched only for a mapping of dimension values. A key
+        of wildcards only (``..``) is sent as ``all``: a part of dots is a step
+        to another folder in an address, and would take the dataflow with it.
 
         Args:
             flow (str): The dataflow.
@@ -771,9 +773,13 @@ class BIS(BaseClient):
             tuple[_Flow, str]: The dataflow and the key.
         """
         ref = _flow(flow)
+        text = ""
         if isinstance(key, Mapping):
-            return ref, self.build_key(flow, key)
-        text = _key_text(key) if key is not None else "all"
+            text = self.build_key(flow, key)
+        elif key is not None:
+            text = _key_text(key)
+        if not text.strip("."):
+            text = "all"
         if text == "all":
             _log.warning(
                 "%s: asking for every series ('all'); on a large dataflow this "

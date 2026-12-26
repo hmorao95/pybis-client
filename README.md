@@ -133,10 +133,11 @@ structure: one extra request the first time a client sees the dataflow.
 remembered by the client.
 
 In a key string an empty part is a wildcard and `+` joins alternatives:
-`M.US+GB`; `all` (or no key) asks for every series, which on a large
-dataflow is a big answer (the client logs a warning); use `bulk()` for
-whole dataflows. Codes are matched exactly; a mapping key is checked against
-the code lists, with a hint when only the case differs.
+`M.US+GB`; `all` (or no key, or a key of wildcards only) asks for every
+series, which on a large dataflow is a big answer (the client logs a
+warning); use `bulk()` for whole dataflows. Codes are matched exactly; a
+mapping key is checked against the code lists, with a hint when only the case
+differs.
 
 ## Data
 
