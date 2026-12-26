@@ -49,6 +49,12 @@ _MULTIPLIERS = {
     "-3": "thousandths",
 }
 
+# A tidy unit given as a code (``368``, ``USD billions``), as ``labels=False``
+# writes it; the names of units are words or phrases in mixed case.
+_CODED_UNIT = re.compile(
+    rf"[A-Z0-9_]+(?: (?:{'|'.join(_MULTIPLIERS.values())}|x 10\^-?\d+))?"
+)
+
 # The tidy shape's own columns. A dimension called like one of them (``VALUE``,
 # nominal or real, in the property prices WS_SPP) gets a prefix there.
 _TIDY_COLUMNS = (_DATE, "value", "unit")
@@ -275,6 +281,19 @@ def _unit_label(unit: object, mult: object) -> object:
         return text
     word = _MULTIPLIERS.get(power, f"x 10^{power}")
     return f"{text} {word}"
+
+
+def _is_code(unit: str) -> bool:
+    """
+    This function tells whether a tidy ``unit`` is a code rather than a name.
+
+    Args:
+        unit (str): Such as ``USD billions`` or ``US dollar billions``.
+
+    Returns:
+        bool: True for a code, with or without a multiplier.
+    """
+    return _CODED_UNIT.fullmatch(unit) is not None
 
 
 def _dimension_columns(frame: pd.DataFrame) -> list[str]:

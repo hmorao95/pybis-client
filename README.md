@@ -252,15 +252,30 @@ rates' `csv_flat` is a 4 MB zip of a 480 MB CSV. Read the zip with
   default) before the earliest of the series' last stored dates, so a series
   that lags the others is re-read too. Pass `start` to choose the window
   yourself, or a larger `lookback_days` for older revisions.
+- A series that the file does not hold yet, such as a country the BIS added
+  under a wildcard, is fetched from the file's first stored date, with one more
+  request. So is a series that the BIS moved to another unit or base year under
+  the same key (`Index, 2010 = 100` to `Index, 2020 = 100`): the file then
+  holds the whole series in the new unit, and a warning in the log names it. If
+  you chose `start` yourself, it is kept, and a warning names the series it
+  cuts.
+- A new series is noticed by its values in the look-back window. One that ended
+  before the window is not, and nothing says so: after widening the key, run
+  once with the file's first date as `start`. For rows older than the file's
+  first date, run once with an earlier `start`.
 - Rows are upserted on the series key and date (in the tidy shape, the
   dimensions and date). A file with nothing to change is left untouched.
 - The update is wrapkit's `update_frame`: the file is sorted by the key and
   has the same bytes on every run. Use the same shape and `labels` setting on
   every run: a stored file with other columns raises
-  `wrapkit.incremental.SchemaChangeError` instead of mixing rows.
+  `wrapkit.incremental.SchemaChangeError` instead of mixing rows. So does a
+  tidy file, whose columns are the same with both settings, when its `unit`
+  holds names (`Per cent per year`) and the run gives codes (`368`), or the
+  other way round.
 
-Each run is one data request. To save it, check `last_updated()` first and
-run the update only when the dataflow changed since your last run:
+Each run is one data request, or two when series are read from the file's first
+date. To save it, check `last_updated()` first and run the update only when the
+dataflow changed since your last run:
 
 ```python
 last_run = pd.Timestamp("2026-11-01", tz="UTC")  # kept by your script
@@ -270,10 +285,11 @@ if bis.last_updated("WS_CBPOL") > last_run:
 
 `last_updated` reads the `Last-Modified` header of the dataflow's bulk file
 (one HEAD request, nothing downloaded): the Data Portal rebuilds the bulk
-files at each release, and the API itself gives no update time. It returns
-only the new or revised rows. Use the same key and filters on every run.
-`new_observations(existing, flow, key, ...)` returns that delta for a
-DataFrame or CSV path without writing anything.
+files at each release, and the API itself gives no update time.
+
+`update_csv` returns only the new or revised rows. Use the same key and filters
+on every run. `new_observations(existing, flow, key, ...)` returns that delta
+for a DataFrame or CSV path without writing anything.
 
 ## Request limits
 
@@ -354,7 +370,8 @@ exits with code 1.
 
 The library logs to the `pybis` logger and stays silent until you attach a
 handler. Requests and throttle sleeps go out at `DEBUG`; retries after a 5xx
-answer and requests for `all` at `WARNING`; one summary line per fetch,
+answer, requests for `all`, and series that an update finds in another unit or
+stores without their earlier rows at `WARNING`; one summary line per fetch,
 download, export or incremental update at `INFO`.
 
 ```python

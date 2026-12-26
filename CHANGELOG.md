@@ -11,6 +11,17 @@ and this project adheres to [Semantic Versioning](https://semver.org).
 
 All of these faults are in version 0.1.0.
 
+- `update_csv` stores the whole history of a series that is new to the file.
+  When the BIS added a series under a wildcard key (or without a key), or when
+  a code was added to the key, the new series got the two-year look-back window
+  only, without a warning, and later runs did not complete it. It is now
+  fetched from the file's first stored date, with one more request. With a
+  `start` of your own, a warning names the series instead, in
+  `new_observations` too.
+  **Files to repair:** those kept with a wildcard key, without a key or with a
+  key that has grown, in which a series begins about two years before the run
+  that added it. Run `update_csv` once with `start` set to the file's first
+  date. The new version does not find these gaps by itself.
 - Property prices (`WS_SPP`) are available in the tidy shape. Every call with
   `tidy=True` or `--tidy` stopped with "The column label 'value' is not
   unique", because the dataflow has a dimension called `VALUE` (nominal or
@@ -23,6 +34,18 @@ All of these faults are in version 0.1.0.
   answer is `datetime64[us]`; all others stay `datetime64[ns]`. A file that was
   fetched from 1678 to avoid the error can be completed with one run and
   `start="1661"`.
+- `update_csv` no longer leaves one series on two base years. When the BIS moves
+  an index to another base year under the same key, as it did with the
+  effective exchange rates in January 2023 (from 2010 = 100 to 2020 = 100), the
+  rows before the look-back window kept the old base. A series whose unit has
+  changed is now fetched again from the file's first date, with one more
+  request, and a warning names it. No file of this package is known to be
+  affected: that change is older than its first version.
+- A tidy file is not updated with the other `labels` setting: it then held unit
+  codes (`368`) in some rows and names (`Per cent per year`) in others, with the
+  values right. `update_csv` raises `SchemaChangeError`, as the README says.
+  **Files to fetch again:** tidy files that were updated with both settings.
+  They are refused with either one: delete them and run `update_csv` again.
 
 ### Changed
 

@@ -178,6 +178,10 @@ RESTful 2.1.0 specification.
     `dim_value`.
   - `A.GB.628` in `WS_LONG_CPI` begins in 1661, before nanosecond dates do
     (`_days`).
+  - An index can move to another base year under the same key where
+    `UNIT_MEASURE` is an attribute: the effective exchange rates went from
+    `Index, 2010 = 100` to `Index, 2020 = 100` with the release of 19 January
+    2023 (dated by ALFRED's record of the releases).
   - `startPeriod`, `endPeriod`, `firstNObservations` and
     `lastNObservations` work. A key with too many parts was answered with
     data (the extra part ignored), so the client does not count parts.

@@ -82,10 +82,21 @@ from pybis.frames import _to_tidy, _to_wide, _typed  # For the wide and tidy sha
 from pybis.incremental import (
     _LOOKBACK_DAYS,  # For the default look-back
     _apply_update,  # For merging fetched rows into the CSV
+    _check_units,  # For refusing codes and names in one unit column
     _checked,  # For checking a stored extract's shape
+    _cut_short,  # For the series that need more than the look-back window
+    _dates,  # For a stored extract's first date
+    _joined,  # For adding the earlier rows of those series
     _key_value,  # For the key and compared columns
+    _left_behind,  # For stored rows left in an old unit
     _lookback_start,  # For the look-back start
+    _names,  # For naming series in a message
     _numeric,  # For the numeric value columns
+    _series,  # For the series of fetched rows
+    _series_columns,  # For the columns that name them
+    _series_key,  # For asking for several series at once
+    _stored_rows,  # For reading a stored extract
+    _warn_cut_short,  # For naming the series a query cuts
 )
 from pybis.keys import (
     _AGENCY,  # For the default agency
@@ -1206,7 +1217,9 @@ class BIS(BaseClient):
         :meth:`data` and returns the rows whose key (series key and date; in
         the tidy shape the dimensions and date) is not in ``existing``, plus,
         with ``include_revisions``, rows whose values have since changed. Pass
-        ``start`` to limit the fetch.
+        ``start`` to limit the fetch; a warning in the log names the series
+        that are new to ``existing``, or have another unit than there, and
+        whose earlier rows it leaves out.
 
         Args:
             existing (pd.DataFrame | str | Path): The prior extract (long or
@@ -1234,6 +1247,8 @@ class BIS(BaseClient):
                 else existing
             )
             _checked(prior, source, tidy=tidy)
+            added, moved = _cut_short(prior, fresh, _first_day(kwargs), tidy=tidy)
+            _warn_cut_short(source, prior, [*added, *moved])
         new = select_new(
             fresh, prior, keys, values, include_revisions=include_revisions
         )
@@ -1254,17 +1269,27 @@ class BIS(BaseClient):
 
         On the first run the full extract is written. Later runs re-fetch a
         look-back window: from ``lookback_days`` (730 by default) before the
-        earliest of the series' last stored dates. The rows are upserted on
-        the key (series key and date; in the tidy shape the dimensions and
-        date): new rows are appended, changed values overwrite stale ones,
-        and stored history is kept. An unchanged file is left untouched. An
-        explicit ``start`` replaces the look-back. Use the same key and
-        filters on every run. The update is wrapkit's ``update_frame``: the
-        file is sorted by the key and has the same bytes on every run, and a
-        stored file with other columns raises
+        earliest of the series' last stored dates. A series that the file
+        does not hold yet, such as a country the BIS added since, is fetched
+        from the file's first date (one more request), and so is a series that
+        the BIS moved to another unit or base year under the same key. The
+        rows are upserted on the key (series key and date; in the tidy shape
+        the dimensions and date): new rows are appended, changed values
+        overwrite stale ones, and stored history is kept. An unchanged file is
+        left untouched. An explicit ``start`` replaces all of this, and a
+        warning names the series it cuts. Use the same key, filters and
+        ``labels`` setting on every run. The update is wrapkit's
+        ``update_frame``: the file is sorted by the key and has the same bytes
+        on every run, and a stored file with other columns, or a tidy one with
+        unit codes where the run gives names, raises
         ``wrapkit.incremental.SchemaChangeError``.
 
-        Each run is one data request. To save it when nothing changed, check
+        A new series is noticed by its values in the look-back window. One
+        that ended before the window is not, and nothing says so: after
+        widening the key, run once with the file's first date as ``start``.
+
+        Each run is one data request, or two when series are read from the
+        file's first date. To save it when nothing changed, check
         :meth:`last_updated` first.
 
         Args:
@@ -1283,19 +1308,103 @@ class BIS(BaseClient):
         path = Path(path)
         tidy = bool(kwargs.get("tidy"))
         _no_wide(kwargs)
-        options = {k: v for k, v in kwargs.items() if k not in {"tidy", "as_polars"}}
+        options = dict(kwargs)
         stored = path.exists() and path.stat().st_size > 0
-        if stored and options.get("start") is None:
+        chosen = options.get("start") is not None
+        if stored and not chosen:
             options["start"] = _lookback_start(path, lookback_days, tidy=tidy)
-        long = self.data(flow, key, **options)
-        fresh = _to_tidy(long) if tidy else long
+        fresh = self._fetch(flow, key, options)
         if fresh.empty:
             if stored:
                 _log.info("%s is already up to date", path)
             else:
                 _log.info("Nothing to write to %s", path)
             return fresh
+        if stored:
+            fresh = self._completed(path, flow, fresh, options, chosen=chosen)
         return _apply_update(path, fresh, tidy=tidy)
+
+    def _completed(
+        self,
+        path: Path,
+        flow: str,
+        fresh: pd.DataFrame,
+        options: Mapping[str, Any],
+        *,
+        chosen: bool,
+    ) -> pd.DataFrame:
+        """
+        This method adds what the rows of a look-back window miss about a stored extract.
+
+        Series that are new to the file, or that the BIS moved to another unit
+        or base year under the same key, are fetched once more from the file's
+        first date: the window alone would store a cut history, or one series
+        in two units.
+
+        Args:
+            path (Path): The stored CSV.
+            flow (str): The dataflow.
+            fresh (pd.DataFrame): The rows of the window, not empty.
+            options (Mapping[str, Any]): The :meth:`data` arguments they were
+                fetched with.
+            chosen (bool): Whether the caller chose the start. It is then
+                kept, and a warning names the series it cuts.
+
+        Returns:
+            pd.DataFrame: The rows to store.
+        """
+        tidy = bool(options.get("tidy"))
+        prior = _stored_rows(path)
+        if set(prior.columns) != set(fresh.columns):
+            return fresh  # left for update_frame to refuse
+        if tidy:
+            _check_units(path, prior, fresh, labels=options.get("labels", True))
+        new, moved = _cut_short(prior, fresh, _first_day(options), tidy=tidy)
+        wanted = [*new, *moved]
+        if chosen:
+            _warn_cut_short(path, prior, wanted)
+        if chosen or not wanted:
+            return fresh
+        first = _dates(prior).min().date()
+        if new:
+            _log.info(
+                "Series new to %s: %s. Reading them from %s on",
+                path, _names(new), first,
+            )  # fmt: skip
+        if moved:
+            _log.warning(
+                "Series of %s with another unit or base year than before: %s. "
+                "Reading them again from %s on",
+                path, _names(moved), first,
+            )  # fmt: skip
+        more = self._fetch(flow, _series_key(wanted), {**options, "start": first})
+        if more.empty:
+            _warn_cut_short(path, prior, wanted)
+            return fresh
+        names = _series(more, _series_columns(more, tidy=tidy))
+        _warn_cut_short(path, prior, sorted(set(wanted) - set(names)))
+        fresh = _joined(fresh, more[names.isin(wanted)], tidy=tidy)
+        if left := _left_behind(prior, fresh, moved, tidy=tidy):
+            _log.warning(
+                "%d stored rows of %s are not in the BIS's answer and stay in the "
+                "old unit. Delete them from the file to end this warning.",
+                len(left), _names(sorted(set(left))),
+            )  # fmt: skip
+        return fresh
+
+
+def _first_day(options: Mapping[str, Any]) -> pd.Timestamp | None:
+    """
+    This function returns the first day that the ``start`` of a query asks for.
+
+    Args:
+        options (Mapping[str, Any]): The :meth:`BIS.data` arguments.
+
+    Returns:
+        pd.Timestamp | None: The day, or ``None`` without a start.
+    """
+    label = _bound(options.get("start"), "start")
+    return parse_period(label) if label else None
 
 
 def _count(value: int | None, name: str) -> str | None:
